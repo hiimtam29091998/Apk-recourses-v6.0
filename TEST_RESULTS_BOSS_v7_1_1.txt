@@ -1,0 +1,21 @@
+KHOÁNG THẠCH v7.1.1 · MỐC BOSS MỚI (07/12/2026)
+
+BOSS: 2G=6.000, 5G=12.000, 6,12G=15.000 (đã xác nhận), 7,2G=18.000, 14G=24.000, 24,5G=30.000.
+Bước giữa các ngưỡng: 30M, 22M, 68M, 105M sát thương; mỗi bước +60 đá.
+Trên 24,5G: chưa xác nhận quy tắc, yêu cầu cập nhật dữ liệu thay vì nội suy.
+
+ĐÃ KIỂM THỬ TRONG MÔI TRƯỜNG HIỆN TẠI
+- Android Python reference: 27/27 unittest PASSED.
+- Windows Python: 27/27 unittest PASSED.
+- JS/Python dynamic dates: 5/5 PASSED.
+- Dedicated boss milestones parity JS/Python: 20 values PASSED.
+- verify_bridge.py: 4/4 PASSED.
+- Full-period reference model from 16/11/2026 to 30/04/2028:
+  Default (9052 đầu, boss 5,82G) = 76/76 core, 228/228 bonus, vàng mua 173.000, còn 4.404 đá.
+  Tâm (9650 đầu, boss 5,92G) = 76/76 core, 228/228 bonus, vàng mua 175.000, còn 3.242 đá.
+  Example boss 6,12G (9052 đầu) = 76/76 core, 228/228 bonus, vàng mua 179.000, còn 3.684 đá.
+
+CHƯA XÁC MINH: HiGHS WebAssembly mới chạy thực tế trong GitHub Actions, Gradle APK và chạy trên Samsung.
+CI workflow đã được cập nhật để cài xlsxwriter trước unittest và chạy kiểm thử boss.
+
+GHI CHÚ: Đây là bản vá boss dựa trên mã v7.1 FINAL; chưa có tính năng v7.2 thanh toán trọn gói Chuẩn bị toàn diện bằng vàng hoặc chọn sự kiện tuần bắt đầu.

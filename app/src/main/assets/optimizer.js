@@ -21,10 +21,22 @@ const eventData=(n,d)=>{
  const monday=addDays(ANCHOR,n*7),event_start=addDays(monday,1),event_end=addDays(monday,n%4===0?5:6);
  const shift=(Number(monday.slice(0,4))-2026)*12+Number(monday.slice(5,7))-11;
  const base=d.damage_g+(d.forecast_mode==='growth'?shift*d.monthly_growth_g:0);
- const actual=d.boss_entries[monday],damage=actual?actual.best:Math.round(Math.max(0,Math.min(10,base))*1e4)/1e4;
+ const actual=d.boss_entries[monday],damage=actual?actual.best:Math.round(Math.max(0,base)*1e4)/1e4;
  return {date:monday,global_week:n+1,week_end:addDays(monday,6),event_start,event_end,deadline:event_end,event:NAMES[n%4],kind:KIND[n%4],core_units:CORE[n%4],reward_boss:reward(damage),damage_g:damage,damage_source:actual?'thực tế':'dự báo',hits:actual?actual.hits:[]};
 };
-function reward(g){if(!finite(g)||g<0||g>10)throw Error('Sát thương boss phải từ 0 đến 10G.');let m=Math.round(g*1000),n=0;for(let [lo,hi,step] of [[1000,1600,6],[1600,3500,19],[3500,5500,20],[5500,10000,45]])n+=Math.floor(Math.max(0,Math.min(hi,m)-lo)/step)*60;return n;}
+function reward(g){
+ if(!finite(g)||g<0)throw Error('Sát thương boss phải là số không âm.');
+ if(g>24.5)throw Error('Chưa có quy tắc thưởng boss trên 24,5G; hãy cập nhật mốc thưởng.');
+ const damage=Math.round(g*1e9);
+ if(damage<2000000000)return 0;
+ let earned=6000;
+ for(const [lo,hi] of [[2000000000,5000000000],[5000000000,7200000000],[7200000000,14000000000],[14000000000,24500000000]]){
+  const step=(hi-lo)/100;
+  const complete=Math.min(100,Math.floor(Math.max(0,Math.min(hi,damage)-lo)/step));
+  earned+=complete*60;
+ }
+ return earned;
+}
 function validate(raw){
  if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('Hồ sơ không hợp lệ.');
  const old=!Object.hasOwn(raw,'start_date');
@@ -41,14 +53,14 @@ function validate(raw){
   if(!Number.isSafeInteger(d[k])||d[k]<0||d[k]>1e10)throw Error(k+' phải là số nguyên không âm.');
  }
  if(d.silver_used_month>250000||d.gold_used_month>24)throw Error('Hạn mức đổi bạc hoặc vàng của tháng bắt đầu đã vượt quy định.');
- if(!finite(d.damage_g)||d.damage_g<0||d.damage_g>10||!finite(d.monthly_growth_g)||Math.abs(d.monthly_growth_g)>1)throw Error('Sát thương hoặc tăng trưởng boss không hợp lệ.');
+ if(!finite(d.damage_g)||d.damage_g<0||d.damage_g>24.5||!finite(d.monthly_growth_g)||Math.abs(d.monthly_growth_g)>1)throw Error('Sát thương hoặc tăng trưởng boss không hợp lệ.');
  if(!['fixed','growth','manual'].includes(d.forecast_mode)||!['auto','early','sunday'].includes(d.completion_mode))throw Error('Chế độ dự báo hoặc hoàn thành không hợp lệ.');
  let entries=d.boss_entries||{};
  if(typeof entries!=='object'||Array.isArray(entries)||Object.keys(entries).length>1500)throw Error('Danh sách boss không hợp lệ.');
  const clean={};for(const [day,item] of Object.entries(entries)){
   if(!validISO(day)||day<ANCHOR||weekday(day)!==0)throw Error('Ngày boss không hợp lệ: '+day);
   const xs=(Array.isArray(item)?item:[item]).filter(v=>v!==null&&v!==''&&v!==undefined).map(Number);
-  if(xs.length>20||xs.some(x=>!finite(x)||x<0||x>10))throw Error('Tối đa 20 sát thương, mỗi lượt 0–10G.');
+  if(xs.length>20||xs.some(x=>!finite(x)||x<0||x>24.5))throw Error('Tối đa 20 sát thương, mỗi lượt 0–24,5G.');
   if(xs.length)clean[day]={hits:xs,best:Math.max(...xs),mode:'thực tế'};
  }
  d.boss_entries=clean;

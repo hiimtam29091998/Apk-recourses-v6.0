@@ -1,4 +1,4 @@
-KHOÁNG THẠCH v7.1 FINAL · CHỢ LẤP LÁNH: 6 × 5.000 BẠC CỐT LÕI + TỐI ĐA 12 × 10.000 BẠC BỔ SUNG = 150.000 BẠC/KỲ.
+KHOÁNG THẠCH v7.1.1 BOSS UPDATE · CHỢ LẤP LÁNH: 6 × 5.000 BẠC CỐT LÕI + TỐI ĐA 12 × 10.000 BẠC BỔ SUNG = 150.000 BẠC/KỲ.
 
 # KHOÁNG THẠCH MOBILE v7.1 FINAL | Android offline + HiGHS WebAssembly
 
@@ -8,7 +8,7 @@ KHOÁNG THẠCH v7.1 FINAL · CHỢ LẤP LÁNH: 6 × 5.000 BẠC CỐT LÕI + T
 
 - Mỗi lần Chợ: **6 lượt cốt lõi × 5.000 bạc** + **tối đa 12 lượt bổ sung × 10.000 bạc**.
 - **Tổng chi phí tối đa 150.000 bạc/lần Chợ**. Số lượt bổ sung của 19 kỳ là **228/228** nếu mua đủ.
-- Với hồ sơ mặc định (9.052 đá đầu kỳ, boss 5,82G) trong 16/11/2026–30/04/2028: **76/76 cốt lõi, 228/228 lượt Chợ, 205.000 vàng, 3.604 đá cuối kỳ**. Với hồ sơ Tâm (9.650 đá, boss 5,92G): **206.000 vàng, 3.322 đá cuối kỳ**. Các kết quả trên đã xác minh bằng Python SciPy và JS mô hình với bộ giải SciPy.
+- Với hồ sơ mặc định (9.052 đá đầu kỳ, boss 5,82G) trong 16/11/2026–30/04/2028: **76/76 cốt lõi, 228/228 lượt Chợ, 173.000 vàng, 3.604 đá cuối kỳ**. Với hồ sơ Tâm (9.650 đá, boss 5,92G): **175.000 vàng, 3.322 đá cuối kỳ**. Các kết quả trên đã xác minh bằng Python SciPy và JS mô hình với bộ giải SciPy.
 - Các ảnh và dữ liệu **v6/v7 cũ ghi 15 lượt/Chợ không còn áp dụng**. Số lượt đã mua trước ngày bắt đầu phải nằm trong khoảng 0–12 khi đang giữa kỳ Chợ.
 
 ## Thay đổi kế thừa từ v7.0
@@ -72,3 +72,16 @@ Nếu có kết nối Internet, CI sẽ tải WASM và chạy `node tests/test_h
 ## Quyền riêng tư
 
 Ứng dụng Android không yêu cầu quyền Internet. Hồ sơ, kế hoạch và cài đặt ngôn ngữ được lưu trên thiết bị; sao lưu JSON do người dùng thực hiện. Dữ liệu không gửi đến dịch vụ bên ngoài khi tính toán.
+
+
+## Thay đổi bảng thưởng boss (v7.1.1)
+
+- Điều kiện nhận thưởng: **2G sát thương**, được **6.000 đá tím** nền.
+- Các mốc: **2G → 5G → 7,2G → 14G → 24,5G**. Không có mốc 3G.
+- Mỗi khoảng chia **100 bước bằng nhau**; hoàn thành bước được **60 đá**. Không làm tròn lên và không cộng trùng phần thưởng tại các mốc chính.
+- Tương ứng **30 triệu / 22 triệu / 68 triệu / 105 triệu** sát thương mỗi bước.
+- Ví dụ thực tế đã xác nhận: **6,12G → 15.000 đá**.
+- Giá trị **trên 24,5G** chưa có công thức đã xác nhận: ứng dụng hiển thị lỗi và yêu cầu cập nhật mốc, không tự suy ra hoặc coi 30.000 đá là trần của game.
+- Mỗi thứ Hai chỉ lấy **sát thương cao nhất** trong tối đa 20 lượt.
+
+Các kế hoạch lưu từ phiên bản cũ phải được **tính lại** khi dùng bản này; báo cáo vàng/đá trong các bản xuất cũ không còn áp dụng theo ngưỡng boss mới.

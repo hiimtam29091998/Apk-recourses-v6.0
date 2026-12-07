@@ -30,16 +30,36 @@ MARKET_BONUS_LIMIT = 12
 EVENT_KIND = ('silver', 'quartz', 'silver', 'silver')
 
 
-def boss_reward(damage_g: float) -> int:
-    """60 stones per complete damage milestone; no base reward before 1G."""
-    if isinstance(damage_g, bool) or not isinstance(damage_g, (int,float)) or not math.isfinite(float(damage_g)) or damage_g < 0:
-        raise ValueError('Sát thương boss phải là số không âm.')
-    damage_m=int(round(float(damage_g)*1000))
-    result=0
-    for lo,hi,step in ((1000,1600,6),(1600,3500,19),(3500,5500,20),(5500,10000,45)):
-        result+=max(0,min(hi,damage_m)-lo)//step*60
-    return result
+BOSS_THRESHOLDS_G = (2.0, 5.0, 7.2, 14.0, 24.5)
+BOSS_MILESTONE_REWARD = 60
+BOSS_BASE_REWARD = 6000
+BOSS_MAX_CONFIRMED_G = 24.5
 
+
+def boss_reward(damage_g: float) -> int:
+    """Verified 6.12G -> 15,000. Each of 4 bands has 100 completed steps x 60.
+
+    Integer damage units prevent floating point rounding from unlocking an
+    unearned milestone. Beyond 24.5G is intentionally unsupported until the
+    game's reward rule is confirmed.
+    """
+    if isinstance(damage_g, bool) or not isinstance(damage_g, (int, float)) \
+            or not math.isfinite(float(damage_g)) or damage_g < 0:
+        raise ValueError('Sát thương boss phải là số không âm.')
+    if damage_g > BOSS_MAX_CONFIRMED_G:
+        raise ValueError('Chưa có quy tắc thưởng boss trên 24,5G; hãy cập nhật mốc thưởng.')
+    damage = int(round(float(damage_g) * 1_000_000_000))
+    if damage < 2_000_000_000:
+        return 0
+    result = BOSS_BASE_REWARD
+    for lo, hi in ((2_000_000_000, 5_000_000_000),
+                   (5_000_000_000, 7_200_000_000),
+                   (7_200_000_000, 14_000_000_000),
+                   (14_000_000_000, 24_500_000_000)):
+        step = (hi - lo) // 100
+        completed = max(0, min(hi, damage) - lo) // step
+        result += min(100, completed) * BOSS_MILESTONE_REWARD
+    return result
 
 def validated(raw:dict)->dict:
     if not isinstance(raw,dict):raise ValueError('Hồ sơ không hợp lệ.')
@@ -67,7 +87,7 @@ def validated(raw:dict)->dict:
         raise ValueError('Hạn mức đổi bạc/vàng đã dùng của tháng bắt đầu vượt mức.')
     try:damage=float(data['damage_g']);growth=float(data['monthly_growth_g'])
     except (ValueError,TypeError):raise ValueError('Sát thương boss không hợp lệ.')
-    if not math.isfinite(damage) or not 0<=damage<=10 or not math.isfinite(growth) or not -1<=growth<=1:
+    if not math.isfinite(damage) or not 0<=damage<=BOSS_MAX_CONFIRMED_G or not math.isfinite(growth) or not -1<=growth<=1:
         raise ValueError('Sát thương hoặc tăng trưởng không hợp lệ.')
     data['damage_g']=damage;data['monthly_growth_g']=growth
     if data['forecast_mode'] not in ('fixed','growth','manual') or data['completion_mode'] not in ('auto','early','sunday'):
@@ -82,7 +102,7 @@ def validated(raw:dict)->dict:
         items=item if isinstance(item,list) else [item]
         if len(items)>20:raise ValueError('Tối đa 20 lượt đánh boss.')
         hits=[float(x) for x in items if x is not None and str(x)!='']
-        if any(not math.isfinite(x) or not 0<=x<=10 for x in hits):raise ValueError('Sát thương boss phải 0–10G.')
+        if any(not math.isfinite(x) or not 0<=x<=BOSS_MAX_CONFIRMED_G for x in hits):raise ValueError('Sát thương boss phải 0–24,5G.')
         if hits:clean[day_s]={'hits':hits,'best':max(hits),'mode':'thực tế'}
     data['boss_entries']=clean
     monday=START+timedelta(weeks=(first-START).days//7)
@@ -104,7 +124,7 @@ def get_weeks(data):
         shift=(monday.year-2026)*12+monday.month-11
         base=data['damage_g']+(shift*data['monthly_growth_g'] if data['forecast_mode']=='growth' else 0)
         actual=data['boss_entries'].get(monday.isoformat())
-        damage=actual['best'] if actual else round(max(0,min(10,base)),4)
+        damage=actual['best'] if actual else round(max(0,base),4)
         event_start=monday+timedelta(days=1)
         event_end=monday+timedelta(days=5 if i%4==0 else 6)
         w=dict(date=monday.isoformat(),global_week=i+1,week_end=(monday+timedelta(days=6)).isoformat(),

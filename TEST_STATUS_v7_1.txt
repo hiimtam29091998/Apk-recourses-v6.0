@@ -1,3 +1,5 @@
+LƯU TRỮ: tài liệu kiểm thử phiên bản cũ. Xem TEST_RESULTS_BOSS_v7_1_1.txt để có kết quả cập nhật.
+
 KHOÁNG THẠCH v7.1 FINAL – KẾT QUẢ KIỂM THỬ MÃ NGUỒN
 
 QUY TẮC MỚI: mỗi Chợ tối đa 12 lượt bổ sung × 10.000 bạc, ngoài 6 × 5.000 bạc cốt lõi.

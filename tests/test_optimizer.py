@@ -43,18 +43,18 @@ class PlannerTests(unittest.TestCase):
         self.assertTrue(all(e['bonus_bought']==12 for e in markets[:-1]))
         self.assertEqual(markets[-1]['bonus_bought'],12)
         self.assertEqual(markets[-1]['bonus_missed'],0)
-        self.assertEqual(self.plan['stages'],[76,361,228,410])
+        self.assertEqual(self.plan['stages'],[76,361,228,346])
         self.assertEqual(len(self.plan['early_market_priority']),19)
         self.assertTrue(all(x['bought']==12 for x in self.plan['early_market_priority'][:-1]))
 
-    def test_tam_profile_206000_gold_early_priority(self):
+    def test_tam_profile_new_boss_gold_early_priority(self):
         p=optimize({'initial_quartz':9650,'damage_g':5.92})
-        self.assertEqual(p['stages'],[76,361,228,412])
+        self.assertEqual(p['stages'],[76,361,228,350])
         markets=[e for e in p['events'] if e['event']=='Chợ lấp lánh']
         self.assertTrue(all(e['bonus_bought']==12 for e in markets[:-1]))
         self.assertEqual(markets[-1]['bonus_bought'],12)
-        self.assertEqual(p['totals']['gold_gained'],206000)
-        self.assertEqual(p['totals']['quartz_end'],3322)
+        self.assertEqual(p['totals']['gold_gained'],175000)
+        self.assertEqual(p['totals']['quartz_end'],3242)
 
     def test_exact_calendar_months(self):
         self.assertEqual(len(self.plan['months']),18)
@@ -65,10 +65,20 @@ class PlannerTests(unittest.TestCase):
         p=self.plan
         self.assertEqual(sum(x['workshop'] for x in p['daily']),532*1176)
         self.assertEqual(sum(x['mission'] for x in p['daily']),76*6*9000)
-        self.assertEqual(sum(x['boss'] for x in p['daily']),76*18420)
+        self.assertEqual(sum(x['boss'] for x in p['daily']),76*14220)
     def test_boss_thresholds(self):
-        for g,v in [(1,0),(1.006,60),(1.6,6000),(3.5,12000),(5.5,18000),(5.82,18420),(5.96,18600),(10,24000)]:
+        for g,v in [(0,0),(1.999,0),(2,6000),(2.029,6000),(2.03,6060),(5,12000),(5.022,12060),(5.5,13320),(5.82,14220),(5.92,14460),(5.96,14580),(6.12,15000),(7.2,18000),(10,20460),(14,24000),(24.5,30000)]:
             self.assertEqual(boss_reward(g),v)
+    def test_boss_new_threshold_edges_and_unsupported_range(self):
+        # Exact whole-milestone integer arithmetic, no 60-stone early rewards.
+        for lower, upper, step in [(2,5,0.030),(5,7.2,0.022),(7.2,14,0.068),(14,24.5,0.105)]:
+            start_reward=boss_reward(lower)
+            self.assertEqual(boss_reward(round(lower+step-0.000001,6)),start_reward)
+            self.assertEqual(boss_reward(round(lower+step,6)),start_reward+60)
+            self.assertEqual(boss_reward(upper),start_reward+6000)
+        with self.assertRaises(ValueError):boss_reward(24.500001)
+        with self.assertRaises(ValueError):validated({'damage_g':24.6})
+
     def test_every_purchase_open_days(self):
         evs={x['index']:x for x in self.plan['events']}
         for x in self.plan['purchases']:
@@ -99,8 +109,8 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(t['initial_silver']+t['silver_exchanged'],t['silver_event_spent']+t['silver_end'])
     def test_priority_result(self):
         t=self.plan['totals']
-        self.assertEqual((t['core_complete'],t['bonus_bought'],t['gold_gained']),(76,228,205000))
-        self.assertEqual((t['silver_exchanged'],t['quartz_end']),(3895000,3604))
+        self.assertEqual((t['core_complete'],t['bonus_bought'],t['gold_gained']),(76,228,173000))
+        self.assertEqual((t['silver_exchanged'],t['quartz_end']),(3895000,4404))
     def test_every_market_exactly_twelve_and_costs(self):
         markets=[e for e in self.plan['events'] if e['event']=='Chợ lấp lánh']
         self.assertEqual(len(markets),19)
@@ -117,7 +127,7 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(date(2028,2,29).weekday(),1)
     def test_boss_actual_highest(self):
         p=optimize({'boss_entries':{'2028-04-24':[5.50,5.82,5.96,5.73]}})
-        self.assertEqual(p['events'][-1]['reward_boss'],18600)
+        self.assertEqual(p['events'][-1]['reward_boss'],14580)
         self.assertEqual(p['events'][-1]['damage_g'],5.96)
     def test_low_resources_no_invalid_trades(self):
         p=optimize({'damage_g':0,'initial_quartz':0,'silver_used_nov':0,'gold_used_nov':24})

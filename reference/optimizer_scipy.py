@@ -30,16 +30,36 @@ MARKET_BONUS_LIMIT = 12
 EVENT_KIND = ('silver', 'quartz', 'silver', 'silver')
 
 
-def boss_reward(damage_g: float) -> int:
-    """60 stones per complete damage milestone; no base reward before 1G."""
-    if isinstance(damage_g, bool) or not isinstance(damage_g, (int,float)) or not math.isfinite(float(damage_g)) or damage_g < 0:
-        raise ValueError('Sát thương boss phải là số không âm.')
-    damage_m=int(round(float(damage_g)*1000))
-    result=0
-    for lo,hi,step in ((1000,1600,6),(1600,3500,19),(3500,5500,20),(5500,10000,45)):
-        result+=max(0,min(hi,damage_m)-lo)//step*60
-    return result
+BOSS_THRESHOLDS_G = (2.0, 5.0, 7.2, 14.0, 24.5)
+BOSS_MILESTONE_REWARD = 60
+BOSS_BASE_REWARD = 6000
+BOSS_MAX_CONFIRMED_G = 24.5
 
+
+def boss_reward(damage_g: float) -> int:
+    """Verified 6.12G -> 15,000. Each of 4 bands has 100 completed steps x 60.
+
+    Integer damage units prevent floating point rounding from unlocking an
+    unearned milestone. Beyond 24.5G is intentionally unsupported until the
+    game's reward rule is confirmed.
+    """
+    if isinstance(damage_g, bool) or not isinstance(damage_g, (int, float)) \
+            or not math.isfinite(float(damage_g)) or damage_g < 0:
+        raise ValueError('Sát thương boss phải là số không âm.')
+    if damage_g > BOSS_MAX_CONFIRMED_G:
+        raise ValueError('Chưa có quy tắc thưởng boss trên 24,5G; hãy cập nhật mốc thưởng.')
+    damage = int(round(float(damage_g) * 1_000_000_000))
+    if damage < 2_000_000_000:
+        return 0
+    result = BOSS_BASE_REWARD
+    for lo, hi in ((2_000_000_000, 5_000_000_000),
+                   (5_000_000_000, 7_200_000_000),
+                   (7_200_000_000, 14_000_000_000),
+                   (14_000_000_000, 24_500_000_000)):
+        step = (hi - lo) // 100
+        completed = max(0, min(hi, damage) - lo) // step
+        result += min(100, completed) * BOSS_MILESTONE_REWARD
+    return result
 
 def validated(raw:dict)->dict:
     data=dict(raw)
@@ -57,7 +77,7 @@ def validated(raw:dict)->dict:
         raise ValueError('Hạn mức tháng 11 đã dùng vượt quy định.')
     try:damage=float(data['damage_g']);growth=float(data['monthly_growth_g'])
     except (ValueError,TypeError):raise ValueError('Sát thương và tốc độ tăng trưởng phải là số.')
-    if not math.isfinite(damage) or not 0<=damage<=10:raise ValueError('Sát thương phải từ 0 đến 10G.')
+    if not math.isfinite(damage) or not 0<=damage<=BOSS_MAX_CONFIRMED_G:raise ValueError('Sát thương phải từ 0 đến 24,5G.')
     if not math.isfinite(growth) or not -1<=growth<=1:raise ValueError('Tốc độ tăng phải từ -1 đến 1 G/tháng.')
     data['damage_g']=damage;data['monthly_growth_g']=growth
     if data['forecast_mode'] not in ('fixed','growth','manual'):
@@ -77,8 +97,8 @@ def validated(raw:dict)->dict:
             hits=[float(x) for x in item if x is not None and str(x)!='']
             if not hits:continue
         else:hits=[float(item)]
-        if any(not math.isfinite(x) or not 0<=x<=10 for x in hits):
-            raise ValueError(f'{d}: sát thương mỗi lượt phải 0–10G.')
+        if any(not math.isfinite(x) or not 0<=x<=BOSS_MAX_CONFIRMED_G for x in hits):
+            raise ValueError(f'{d}: sát thương mỗi lượt phải 0–24,5G.')
         clean[d]={'hits':hits,'best':max(hits),'mode':'thực tế'}
     data['boss_entries']=clean
     return data
@@ -90,7 +110,7 @@ def get_weeks(data):
         monday=START+timedelta(days=7*i)
         shift=(monday.year-2026)*12+monday.month-11
         base=data['damage_g']+(shift*data['monthly_growth_g'] if data['forecast_mode']=='growth' else 0)
-        forecast=max(0,min(10,base))
+        forecast=max(0,base)
         actual=data['boss_entries'].get(monday.isoformat())
         damage=actual['best'] if actual else round(forecast,4)
         # The Monday is only the weekly anchor / boss date. In-game buying
