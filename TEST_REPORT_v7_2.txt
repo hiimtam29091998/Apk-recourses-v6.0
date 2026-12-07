@@ -1,0 +1,28 @@
+KHOÁNG THẠCH v7.2 — BÁO CÁO KIỂM THỬ MÃ NGUỒN
+
+BASE: KhoangThach_v7_1_1_Boss_Android_Source
+THAY ĐỔI:
+  1. Người dùng chọn sự kiện của tuần bắt đầu; dự báo theo chu kỳ cố định không đánh dấu tuần nghỉ.
+  2. Chuẩn bị toàn diện: hai lượt cùng dùng 10.000 đá tím HOẶC 1.000 vàng; không phối hợp.
+  3. Trừ chính xác phần còn thiếu khi đã mua dở, nhập vàng đầu ngày.
+  4. Đổi vàng trước hạn chót thanh toán sự kiện, giới hạn 24 lượt/tháng.
+  5. Chợ lấp lánh giữ 12 lượt bổ sung; boss 6,12G = 15.000 đá.
+  6. Báo cáo phân biệt vàng nhận/chi/tồn.
+
+ĐÃ KIỂM THỬ TRONG MÔI TRƯỜNG HIỆN TẠI:
+  - Android mã tham chiếu v7.1.1: 27/27 bài Python (legacy) đạt.
+  - Bộ quy tắc v7.2: 8/8 bài Python đạt.
+  - 5/5 kịch bản đối chiếu JavaScript/SciPy đạt.
+  - Kiểm thử 20 mốc Boss JavaScript/Python đạt.
+  - Kịch bản ngày động JavaScript (rút gọn ca qua tháng để tránh quá thời gian): đạt.
+  - Windows/Web Python: 27/27 bài hồi quy đạt.
+  - Toàn kỳ 532 ngày: JavaScript/SciPy khớp điểm [76,361,228,384];
+    192.000 vàng đổi, 19.000 vàng chi, còn 173.000 vàng ở hồ sơ mặc định.
+  - Ví dụ 22/11/2026: vàng đầu ngày 500 + 500 đổi, trả 1.000 vàng cho 2 lượt,
+    cuối ngày còn 0 vàng, 1.176 đá tím; xuất Excel/CSV kiểm tra được.
+
+CHƯA XÁC MINH:
+  - Không có Android SDK/Gradle để biên dịch APK trực tiếp tại đây.
+  - HiGHS WASM thực trên Android, tương tác WebView/UI và việc cài APK trên S23 Ultra
+    phải được xác nhận qua GitHub Actions và thiết bị thật.
+  - Cấu hình CI có bài thử WASM bằng Node trước bước Gradle và upload artifact khi thành công.

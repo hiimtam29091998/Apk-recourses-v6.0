@@ -32,8 +32,9 @@ def group_transactions(transactions: list[dict], daily: list[dict]) -> list[dict
         q_to_g = sum(x['quartz_used'] for x in txs if x['type'] == 'Mua vàng')
         g_gain = sum(x['gold_gained'] for x in txs)
         g_times = sum(x.get('gold_times', 0) for x in txs)
+        g_spent = sum(x.get('gold_spent', 0) for x in txs)
         event_names = list(dict.fromkeys(x.get('event', '') for x in txs if x.get('event')))
-        core = sum(x['quartz_used']//5000 + x['silver_used']//5000 for x in txs if x['type'] == 'Mua Cốt lõi')
+        core = sum(x['quartz_used']//5000 + x['silver_used']//5000 + x.get('gold_spent',0)//500 for x in txs if x['type'] == 'Mua Cốt lõi')
         bonus = sum(x['silver_used']//10000 for x in txs if x['type'] == 'Mua Chợ bổ sung')
         labels = []
         if q_to_s:labels.append('Đổi bạc')
@@ -44,16 +45,17 @@ def group_transactions(transactions: list[dict], daily: list[dict]) -> list[dict
             quartz_income=d['quartz_income'], quartz_to_silver=q_to_s,
             silver_gained=s_get, silver_spent=s_spent,
             quartz_event_spent=q_event, quartz_to_gold=q_to_g,
-            gold_times=g_times, gold_gained=g_gain,
-            quartz_end=d['quartz_balance'], silver_end=d['silver_balance'],
+            gold_times=g_times, gold_gained=g_gain, gold_spent=g_spent,
+            quartz_end=d['quartz_balance'], silver_end=d['silver_balance'], gold_end=d.get('gold_balance',0),
             core_units=core, bonus_units=bonus, transaction_count=len(txs),
             details=txs)
         if (q_to_s != d['silver_exchanged'] or s_get != q_to_s or
             s_spent != d['event_silver'] or q_event != d['event_quartz'] or
             q_to_g != d['gold_times'] * 5000 or
-            g_times != d['gold_times'] or g_gain != d['gold_gained'] or
+            g_times != d['gold_times'] or g_gain != d['gold_gained'] or g_spent != d.get('event_gold',0) or
             txs[-1]['quartz_left'] != d['quartz_balance'] or
-            txs[-1]['silver_left'] != d['silver_balance']):
+            txs[-1]['silver_left'] != d['silver_balance'] or
+            txs[-1].get('gold_left',0) != d.get('gold_balance',0)):
             raise AssertionError('Lệch khi gộp giao dịch ngày ' + date)
         rows.append(row)
     if len(rows) != len(by_day):
@@ -76,8 +78,8 @@ def export_daily_transactions(rows: list[dict]) -> list[dict]:
         'Bạc chi sự kiện': r['silver_spent'],
         'Đá chi trực tiếp': r['quartz_event_spent'],
         'Đá đổi vàng': r['quartz_to_gold'],
-        'Số lượt vàng': r['gold_times'], 'Vàng nhận': r['gold_gained'],
-        'Đá cuối ngày': r['quartz_end'], 'Bạc cuối ngày': r['silver_end'],
+        'Số lượt vàng': r['gold_times'], 'Vàng nhận': r['gold_gained'], 'Vàng chi sự kiện':r['gold_spent'],
+        'Đá cuối ngày': r['quartz_end'], 'Bạc cuối ngày': r['silver_end'], 'Vàng cuối ngày':r['gold_end'],
         'Lượt cốt lõi': r['core_units'], 'Lượt Chợ bổ sung': r['bonus_units'],
         'Số giao dịch gốc': r['transaction_count']
     } for r in rows]

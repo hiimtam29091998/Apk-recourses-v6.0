@@ -7,7 +7,7 @@ const cases=[
  {start_date:'2027-06-16',end_date:'2027-06-19',initial_quartz:35000,initial_silver:120000,silver_used_month:150000,ongoing_core_bought:1},
  {start_date:'2027-06-21',end_date:'2027-06-21',initial_quartz:80000,initial_silver:0,silver_used_month:0},
  {start_date:'2028-04-27',end_date:'2028-04-30',initial_quartz:150000,initial_silver:200000,ongoing_core_bought:3,ongoing_bonus_bought:5},
- {start_date:'2027-12-29',end_date:'2028-01-06',initial_quartz:155000,initial_silver:45000,silver_used_month:250000,gold_used_month:24,ongoing_core_bought:0}
+ {start_date:'2027-12-31',end_date:'2028-01-02',initial_quartz:155000,initial_silver:45000,silver_used_month:250000,gold_used_month:24,ongoing_core_bought:0}
 ];
 const solve=lp=>{const run=cp.spawnSync('python',[lpScript],{input:lp,encoding:'utf8',maxBuffer:12*1024*1024,timeout:60000});if(run.status!==0)throw Error('SciPy LP adapter '+run.stderr);return JSON.parse(run.stdout);};
 for(let i=0;i<cases.length;i++){

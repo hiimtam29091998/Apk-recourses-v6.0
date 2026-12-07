@@ -38,7 +38,7 @@ for(const [i,input] of cases.entries()){
   if(purchase.event==='Trường bắn đoạt bảo')assert.notEqual(day,0);
  }
  console.log('Case '+i+': '+JSON.stringify({stages:result.stages,core:totals.core_complete,bonus:totals.bonus_bought,gold:totals.gold_gained,quartz_end:totals.quartz_end}));
- const expected=cp.spawnSync('python',['-c',`import sys,json;sys.path.insert(0,'${path.join(__dirname,'../reference')}');sys.path.insert(0,'${path.join(__dirname,'../app/src/main/python')}');from optimizer_scipy import optimize; r=optimize(json.loads(sys.stdin.read()));print(json.dumps(r['stages']))`],{input:JSON.stringify(input),encoding:'utf8',timeout:200000});
+ const expected=cp.spawnSync('python',['-c',`import sys,json;sys.path.insert(0,'${path.join(__dirname,'../reference')}');sys.path.insert(0,'${path.join(__dirname,'../app/src/main/python')}');from optimizer_dynamic import optimize; r=optimize(json.loads(sys.stdin.read()));print(json.dumps(r['stages']))`],{input:JSON.stringify(input),encoding:'utf8',timeout:200000});
  if(expected.status===0){const stages=JSON.parse(expected.stdout);assert.deepEqual(result.stages,stages,'Lexicographic score differs from v5');}
  else console.log('Oracle unavailable: '+expected.stderr.slice(0,800));
 }

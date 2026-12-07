@@ -54,8 +54,8 @@ const fmt = n => new Intl.NumberFormat(LOCALE[uiLang],{maximumFractionDigits:0})
 const html = s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const el = id=>document.getElementById(id);
 const names={overview:'overview',weeks:'events',transactions:'trades',daily:'daily',months:'monthly',boss:'boss',plans:'plans',help:'help'};
-const fields={start_date:'startDate',end_date:'endDate',initial_quartz:'initialQuartz',initial_silver:'initialSilver',silver_used_month:'silverNov',gold_used_month:'goldNov',ongoing_core_bought:'ongoingCore',ongoing_bonus_bought:'ongoingBonus',damage_g:'damage',forecast_mode:'mode',monthly_growth_g:'growth',completion_mode:'completionMode'};
-const defaultConfig=()=>({start_date:'2026-11-16',end_date:'2028-04-30',initial_quartz:9052,initial_silver:0,silver_used_month:70000,gold_used_month:6,ongoing_core_bought:0,ongoing_bonus_bought:0,damage_g:5.82,forecast_mode:'fixed',monthly_growth_g:0.04,boss_entries:{},completion_mode:'auto'});
+const fields={start_date:'startDate',start_event:'startEvent',end_date:'endDate',initial_quartz:'initialQuartz',initial_silver:'initialSilver',initial_gold:'initialGold',ongoing_core_payment:'ongoingPayment',silver_used_month:'silverNov',gold_used_month:'goldNov',ongoing_core_bought:'ongoingCore',ongoing_bonus_bought:'ongoingBonus',damage_g:'damage',forecast_mode:'mode',monthly_growth_g:'growth',completion_mode:'completionMode'};
+const defaultConfig=()=>({start_date:'2026-11-16',end_date:'2028-04-30',initial_quartz:9052,initial_silver:0,initial_gold:0,start_event:'Trường bắn đoạt bảo',ongoing_core_payment:'none',silver_used_month:70000,gold_used_month:6,ongoing_core_bought:0,ongoing_bonus_bought:0,damage_g:5.82,forecast_mode:'fixed',monthly_growth_g:0.04,boss_entries:{},completion_mode:'auto'});
 let profiles=[], selected=0, result=null, modalDate=null, activeTab='overview';
 const selectedYear=()=>el('yearFilter')?.value||'all';
 const yearRows=(rows,field='date')=>{const y=selectedYear();return y==='all'?rows:rows.filter(x=>String(x[field]||'').startsWith(y))};
@@ -64,6 +64,9 @@ function migrate(config){
  const x={...config};if(!x.start_date){x.start_date='2026-11-16';x.end_date=x.end_date||'2028-04-30';}
  if(x.silver_used_month===undefined)x.silver_used_month=x.silver_used_nov??(x.start_date==='2026-11-16'?70000:0);
  if(x.gold_used_month===undefined)x.gold_used_month=x.gold_used_nov??(x.start_date==='2026-11-16'?6:0);
+ if(!x.start_event){const n=Math.floor((Date.parse(x.start_date+'T00:00:00Z')-Date.parse('2026-11-16T00:00:00Z'))/(7*86400000));x.start_event=['Trường bắn đoạt bảo','Chuẩn bị toàn diện','Thợ săn tiền thưởng','Chợ lấp lánh'][(n%4+4)%4];}
+ if(!x.ongoing_core_payment)x.ongoing_core_payment='none';
+ if(x.initial_gold===undefined)x.initial_gold=0;
  return {...defaultConfig(),...x};
 }
 function load(){try{const raw=JSON.parse(localStorage.getItem(STORAGE));if(Array.isArray(raw)&&raw.length)profiles=raw.filter(p=>p&&typeof p.name==='string'&&p.config&&typeof p.config==='object').slice(0,100).map(p=>({...p,snapshots:Array.isArray(p.snapshots)?p.snapshots:[],config:migrate(p.config)}));}catch(e){}if(!profiles.length)profiles=[newProfile(T('Người chơi'))];}
@@ -71,11 +74,20 @@ function load(){try{const raw=JSON.parse(localStorage.getItem(STORAGE));if(Array
 function persist(){try{localStorage.setItem(STORAGE,JSON.stringify(profiles));el('saveStatus').textContent=T('savedDevice');}catch(e){el('saveStatus').textContent=T('saveFailed');}}
 function selector(){const s=el('profiles');s.innerHTML=profiles.map((p,i)=>`<option value="${i}">${html(p.name)}</option>`).join('');s.value=selected;}
 function fillConfig(){let c=profiles[selected].config;Object.entries(fields).forEach(([k,id])=>{el(id).value=c[k]??defaultConfig()[k]});el('endDate').min=c.start_date;selector();renderSnapshots();}
-function readConfig(){const config=profiles[selected].config;for(const [k,id] of Object.entries(fields)){const str=el(id).value;if(['forecast_mode','completion_mode','start_date','end_date'].includes(k))config[k]=str;else config[k]=Number(str);}if(!config.boss_entries)config.boss_entries={};persist();return config;}
+function readConfig(){const config=profiles[selected].config;for(const [k,id] of Object.entries(fields)){const str=el(id).value;if(['forecast_mode','completion_mode','start_date','end_date','start_event','ongoing_core_payment'].includes(k))config[k]=str;else config[k]=Number(str);}if(!config.boss_entries)config.boss_entries={};persist();return config;}
 function dirty(){result=null;el('output').classList.add('hidden');el('notice').classList.remove('hidden','error','success');el('notice').textContent=T('changed');}
 function setNotice(msg,type='success'){el('notice').classList.remove('hidden','error','success');el('notice').classList.add(type);el('notice').textContent=msg;}
 function tab(which){activeTab=which;document.querySelectorAll('.nav-btn').forEach(b=>b.classList.toggle('active',b.dataset.tab===which));document.querySelectorAll('.tabview').forEach(s=>s.classList.toggle('active',s.id==='tab-'+which));document.querySelectorAll('.tabview').forEach(s=>s.style.display=s.classList.contains('active')?'block':'none');el('currentSection').textContent=T(names[which]);if(which==='boss')renderBoss();}
-function damageReward(g){const m=Math.round(Math.max(0,Number(g)||0)*1000);return [[1000,1600,6],[1600,3500,19],[3500,5500,20],[5500,10000,45]].reduce((sum,[lo,hi,step])=>sum+Math.floor(Math.max(0,Math.min(m,hi)-lo)/step)*60,0);}
+function damageReward(g){
+ const n=Math.round(Math.max(0,Number(g)||0)*1e9);
+ if(n<2000000000)return 0;
+ if(n>24500000000)return NaN;
+ let total=6000;
+ for(const [lo,hi] of [[2000000000,5000000000],[5000000000,7200000000],[7200000000,14000000000],[14000000000,24500000000]]){
+   total+=Math.min(100,Math.floor(Math.max(0,Math.min(n,hi)-lo)/((hi-lo)/100)))*60;
+ }
+ return total;
+}
 async function calculate(){try{
   const config=readConfig();el('notice').classList.add('hidden');el('loading').classList.remove('hidden');el('calculate').disabled=true;
   let payload;
@@ -94,6 +106,8 @@ function render(){if(!result)return;const t=result.totals;const q=t.quartz_total
     ['Đủ phần thưởng cốt lõi',`${t.core_complete}/${t.core_total}`,'Sự kiện tuần được hoàn thành','green','✦'],
     ['Chợ lấp lánh bổ sung',`${t.bonus_bought}/${t.bonus_max}`,'Đã ưu tiên các Chợ diễn ra sớm nhất','purple','◇'],
     ['Khối vàng mua thêm',fmt(t.gold_gained),`${fmt(t.gold_times)} ${T('goldExchangeUnit')}`,'gold','◆'],
+    ['Vàng chi Chuẩn bị toàn diện',fmt(t.gold_spent||0),'Hai lượt phải cùng phương thức','gold','◆'],
+    ['Vàng tồn cuối kỳ',fmt(t.gold_end||0),`${dateFmt(result.period.end)}`,'gold','◆'],
     ['Đá tím có thể sử dụng',fmt(q),'Bao gồm số dư đầu kỳ và toàn bộ nguồn thu','blue','◈'],
     ['Bạc đổi trong kỳ',fmt(t.silver_exchanged),'Đã kiểm tra hạn mức từng tháng','','▣'],
     ['Đá dùng trực tiếp',fmt(t.quartz_event_spent),'Cho Chuẩn bị toàn diện','','○'],
@@ -103,14 +117,14 @@ function render(){if(!result)return;const t=result.totals;const q=t.quartz_total
   el('kpiCards').innerHTML=cards.map(([name,val,desc,cls,icon])=>`<article class="kpi ${cls}"><span class="kpi-icon">${icon}</span><div class="kpi-name">${html(T(name))}</div><div class="kpi-val">${val}</div><div class="kpi-desc">${html(T(desc))}</div></article>`).join('');
   el('referenceBadge').textContent=`${T('bossDamage')}: ${Number(result.input.damage_g).toFixed(3).replace(/\.?0+$/,'')}G`;
   el('periodLabel').textContent=dateFmt(result.period.start)+' → '+dateFmt(result.period.end);el('periodLength').textContent=fmt(result.period.days);
-  renderTable('weeksTable',['Tuần','Mở sự kiện (T3)','Hạn chót','Sự kiện','Hoàn thành ngày','Boss (G)','Đá boss','Liên minh','Xưởng','Cốt lõi','Lượt còn thiếu','Chợ thêm','Lượt Chợ bỏ','Bạc chi','Đá chi','Số ngày mua','Trạng thái'],yearRows(result.events).map(e=>[
-    e.index,dateFmt(e.event_start),dateFmt(e.deadline),html(T(e.event)),e.completion_date?dateFmt(e.completion_date):T('Chưa hoàn thành'),Number(e.damage_g).toFixed(3),fmt(e.reward_boss),fmt(e.mission_income),fmt(e.workshop_income),`${e.core_bought}/${e.core_units}`,e.core_units-e.core_bought,e.event==='Chợ lấp lánh'?`${e.bonus_bought}/${e.bonus_limit||12}`:'·',e.event==='Chợ lấp lánh'?(e.bonus_missed?`<span class="badge-warn" title="${html(e.bonus_reason)}">${e.bonus_missed} ${T('units')}</span>`:'0'):'·',fmt(e.silver_spent),fmt(e.quartz_spent),e.purchase_days,e.core_complete?`<span class="badge-ok">${html(T('Đạt cốt lõi'))}</span>`:`<span class="badge-warn">${html(T('Thiếu cốt lõi'))}</span>`
+  renderTable('weeksTable',['Tuần','Mở sự kiện (T3)','Hạn chót','Sự kiện','Hoàn thành ngày','Boss (G)','Đá boss','Liên minh','Xưởng','Cốt lõi','Lượt còn thiếu','Chợ thêm','Lượt Chợ bỏ','Bạc chi','Đá chi','Vàng chi','Thanh toán','Số ngày mua','Trạng thái'],yearRows(result.events).map(e=>[
+    e.index,dateFmt(e.event_start),dateFmt(e.deadline),html(T(e.event)),e.completion_date?dateFmt(e.completion_date):T('Chưa hoàn thành'),Number(e.damage_g).toFixed(3),fmt(e.reward_boss),fmt(e.mission_income),fmt(e.workshop_income),`${e.core_bought}/${e.core_units}`,e.core_units-e.core_bought,e.event==='Chợ lấp lánh'?`${e.bonus_bought}/${e.bonus_limit||12}`:'·',e.event==='Chợ lấp lánh'?(e.bonus_missed?`<span class="badge-warn" title="${html(e.bonus_reason)}">${e.bonus_missed} ${T('units')}</span>`:'0'):'·',fmt(e.silver_spent),fmt(e.quartz_spent),fmt(e.gold_spent||0),html(T(e.payment_method||'silver')),e.purchase_days,e.core_complete?`<span class="badge-ok">${html(T('Đạt cốt lõi'))}</span>`:`<span class="badge-warn">${html(T('Thiếu cốt lõi'))}</span>`
   ]));
   renderTransactions();
-  renderTable('dailyTable',['Ngày','Thứ','Boss','Liên minh','Xưởng','Đổi bạc','Bạc chi sự kiện','Đá chi sự kiện','Lượt đổi vàng','Đá cuối ngày','Bạc cuối ngày'],yearRows(result.daily).map(d=>[
-    dateFmt(d.date),['T2','T3','T4','T5','T6','T7','CN'][d.weekday],fmt(d.boss),fmt(d.mission),fmt(d.workshop),fmt(d.silver_exchanged),fmt(d.event_silver),fmt(d.event_quartz),fmt(d.gold_times),fmt(d.quartz_balance),fmt(d.silver_balance)
+  renderTable('dailyTable',['Ngày','Thứ','Boss','Liên minh','Xưởng','Đổi bạc','Bạc chi sự kiện','Đá chi sự kiện','Lượt đổi vàng','Đá cuối ngày','Bạc cuối ngày','Vàng chi','Vàng cuối ngày'],yearRows(result.daily).map(d=>[
+    dateFmt(d.date),['T2','T3','T4','T5','T6','T7','CN'][d.weekday],fmt(d.boss),fmt(d.mission),fmt(d.workshop),fmt(d.silver_exchanged),fmt(d.event_silver),fmt(d.event_quartz),fmt(d.gold_times),fmt(d.quartz_balance),fmt(d.silver_balance),fmt(d.event_gold||0),fmt(d.gold_balance||0)
   ]));
-  renderTable('monthsTable',['Tháng','Thu đá','Đổi bạc','Bạc chi','Bạc tồn','Cốt lõi','Chợ thêm','Lượt vàng','Vàng','Đá cuối tháng','Hạn mức bạc còn','Lượt vàng còn'],yearRows(result.months,'month').map(m=>[m.month,fmt(m.quartz_income),fmt(m.silver_exchanged),fmt(m.silver_spent),fmt(m.silver_end),`${m.core_complete}/${m.core_total}`,fmt(m.market_bonus),fmt(m.gold_times),fmt(m.gold_gained),fmt(m.quartz_end),fmt(m.silver_quota_left),fmt(m.gold_quota_left)]));
+  renderTable('monthsTable',['Tháng','Thu đá','Đổi bạc','Bạc chi','Bạc tồn','Cốt lõi','Chợ thêm','Lượt vàng','Vàng','Đá cuối tháng','Vàng chi','Vàng cuối tháng','Hạn mức bạc còn','Lượt vàng còn'],yearRows(result.months,'month').map(m=>[m.month,fmt(m.quartz_income),fmt(m.silver_exchanged),fmt(m.silver_spent),fmt(m.silver_end),`${m.core_complete}/${m.core_total}`,fmt(m.market_bonus),fmt(m.gold_times),fmt(m.gold_gained),fmt(m.quartz_end),fmt(m.gold_spent||0),fmt(m.gold_end||0),fmt(m.silver_quota_left),fmt(m.gold_quota_left)]));
   el('quartzChart').innerHTML=makeChart(yearRows(result.months,'month').map(x=>x.quartz_end),'#725ad9','#ece8ff',yearRows(result.months,'month').map(x=>x.month));
   el('goldChart').innerHTML=makeChart(yearRows(result.months,'month').map(x=>x.gold_gained),'#cf9b32','#fff3d7',yearRows(result.months,'month').map(x=>x.month));
   renderBoss();tab(activeTab);
@@ -133,18 +147,18 @@ function renderTransactions(){
   const view=el('txView').value,filter=el('txFilter').value;
   if(view==='detail'){
     const xs=yearRows(result.transactions).filter(x=>isTxMatch(x,filter));
-    renderTable('txTable',['Ngày','Thời điểm','Loại','Sự kiện','Đá sử dụng','Bạc sử dụng','Bạc nhận','Vàng nhận','Đá còn','Bạc còn'],xs.map(x=>[
-      dateFmt(x.date),html(x.moment),`<span class="${x.type==='Mua vàng'?'type-gold':'type-silver'}">${html(x.type)}</span>`,html(T(x.event||'·')),fmt(x.quartz_used),fmt(x.silver_used),fmt(x.silver_gained),fmt(x.gold_gained),fmt(x.quartz_left),fmt(x.silver_left)
+    renderTable('txTable',['Ngày','Thời điểm','Loại','Sự kiện','Đá sử dụng','Bạc sử dụng','Bạc nhận','Vàng nhận','Vàng chi','Đá còn','Bạc còn','Vàng còn'],xs.map(x=>[
+      dateFmt(x.date),html(x.moment),`<span class="${x.type==='Mua vàng'?'type-gold':'type-silver'}">${html(x.type)}</span>`,html(T(x.event||'·')),fmt(x.quartz_used),fmt(x.silver_used),fmt(x.silver_gained),fmt(x.gold_gained),fmt(x.gold_spent||0),fmt(x.quartz_left),fmt(x.silver_left),fmt(x.gold_left||0)
     ]));
     el('txCount').textContent=`${fmt(xs.length)} giao dịch gốc`;
     return;
   }
   const days=yearRows(result.transaction_days||[]).filter(r=>isDayMatch(r,filter));
-  const detailHTML=r=>`<details class="tx-details"><summary>${fmt(r.transaction_count)} lượt · Xem chi tiết</summary><ul>${r.details.map(x=>`<li><b>${html(x.type)}</b>${x.event?' · '+html(x.event):''} · ${x.quartz_used?fmt(x.quartz_used)+' đá tím':''}${x.quartz_used&&x.silver_used?' + ':''}${x.silver_used?fmt(x.silver_used)+' bạc':''}${!x.quartz_used&&!x.silver_used?'nhận '+fmt(x.silver_gained)+' bạc':''}${x.gold_gained?' → '+fmt(x.gold_gained)+' vàng':''}</li>`).join('')}</ul></details>`;
+  const detailHTML=r=>`<details class="tx-details"><summary>${fmt(r.transaction_count)} lượt · Xem chi tiết</summary><ul>${r.details.map(x=>`<li><b>${html(x.type)}</b>${x.event?' · '+html(x.event):''} · ${x.quartz_used?fmt(x.quartz_used)+' đá tím':''}${x.quartz_used&&x.silver_used?' + ':''}${x.silver_used?fmt(x.silver_used)+' bạc':''}${!x.quartz_used&&!x.silver_used?'nhận '+fmt(x.silver_gained)+' bạc':''}${x.gold_gained?' → '+fmt(x.gold_gained)+' vàng':''}${x.gold_spent?' − '+fmt(x.gold_spent)+' vàng':''}</li>`).join('')}</ul></details>`;
   renderTable('txTable',[
-    'Ngày','Sự kiện / hoạt động','Xem lượt mua','Đá nhận','Đá đổi bạc','Bạc nhận','Bạc chi sự kiện','Đá chi trực tiếp','Đá đổi vàng','Vàng nhận','Đá cuối ngày','Bạc cuối ngày'
+    'Ngày','Sự kiện / hoạt động','Xem lượt mua','Đá nhận','Đá đổi bạc','Bạc nhận','Bạc chi sự kiện','Đá chi trực tiếp','Đá đổi vàng','Vàng nhận','Vàng chi','Đá cuối ngày','Bạc cuối ngày','Vàng cuối ngày'
   ],days.map(r=>[
-    dateFmt(r.date),`<span class="tx-activity">${html(translate(r.action))}</span>`,detailHTML(r),fmt(r.quartz_income),fmt(r.quartz_to_silver),fmt(r.silver_gained),fmt(r.silver_spent),fmt(r.quartz_event_spent),fmt(r.quartz_to_gold),fmt(r.gold_gained),fmt(r.quartz_end),fmt(r.silver_end)
+    dateFmt(r.date),`<span class="tx-activity">${html(translate(r.action))}</span>`,detailHTML(r),fmt(r.quartz_income),fmt(r.quartz_to_silver),fmt(r.silver_gained),fmt(r.silver_spent),fmt(r.quartz_event_spent),fmt(r.quartz_to_gold),fmt(r.gold_gained),fmt(r.gold_spent||0),fmt(r.quartz_end),fmt(r.silver_end),fmt(r.gold_end||0)
   ]));
   el('txCount').textContent=`${fmt(days.length)} ngày có giao dịch`;
 }
@@ -193,11 +207,12 @@ function printAmethyst(lang){
  lang=SUPPORTED.includes(lang)?lang:'vi';
  const titles={vi:{title:'LỊCH SỬ DỤNG ĐÁ TÍM',player:'Người chơi',date:'Ngày',silver:'Đá đổi bạc',gold:'Đá đổi vàng',direct:'Đá dùng sự kiện',sum:'Tổng đá sử dụng',total:'TỔNG CỘNG',days:'Số ngày chi tiêu',help:'Trong hộp thoại in, chọn Lưu thành PDF.'},en:{title:'AMETHYST SPENDING SCHEDULE',player:'Player',date:'Date',silver:'For Silver',gold:'For Gold',direct:'Event Use',sum:'Total Amethyst Used',total:'TOTAL',days:'Spending days',help:'In the print dialog, select Save as PDF.'},'zh-Hant':{title:'紫水晶使用計劃表',player:'玩家',date:'日期',silver:'兌換銀塊',gold:'兌換黃金',direct:'活動消耗',sum:'紫水晶總消耗',total:'合計',days:'消耗天數',help:'請在列印對話框中選取「儲存為 PDF」。'},ja:{title:'アメジスト使用計画表',player:'プレイヤー',date:'日付',silver:'銀への交換',gold:'金への交換',direct:'イベント消費',sum:'使用アメジスト合計',total:'合計',days:'使用日数',help:'印刷ダイアログで「PDFとして保存」を選択してください。'}};
  const t=titles[lang],player=profiles[selected].name;
+ const goldInfo={vi:'Vàng đổi / đã chi / còn lại',en:'Gold exchanged / spent / ending','zh-Hant':'兌換金塊／消耗／結餘',ja:'交換した金／消費／残高'}[lang];
  const rows=result.transaction_days.filter(r=>r.quartz_to_silver+r.quartz_to_gold+r.quartz_event_spent>0),sums=[0,0,0,0];
  const nfmt=n=>new Intl.NumberFormat(LOCALE[lang]).format(n);
  const df=s=>new Intl.DateTimeFormat(LOCALE[lang],{timeZone:'UTC',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(s+'T00:00:00Z'));
  const lines=rows.map((r,i)=>{const v=[r.quartz_to_silver,r.quartz_to_gold,r.quartz_event_spent,r.quartz_to_silver+r.quartz_to_gold+r.quartz_event_spent];v.forEach((x,j)=>sums[j]+=x);return `<tr><td>${i+1}</td><td>${html(df(r.date))}</td>${v.map(x=>`<td class="num">${nfmt(x)}</td>`).join('')}</tr>`}).join('');
- const page=`<!doctype html><html lang="${lang}"><head><meta charset="UTF-8"><title>${html(t.title)} - ${html(player)}</title><style>@page{size:A4 landscape;margin:12mm 12mm 14mm}body{font-family:"Noto Sans CJK TC","Noto Sans CJK JP","Microsoft JhengHei","Yu Gothic",Arial,sans-serif;color:#24324b;font-size:10pt;margin:0}header{margin-bottom:12px;border-bottom:2px solid #6f5fca;padding-bottom:12px}h1{font-size:19pt;margin:0 0 5px}small{color:#58647b}table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{padding:6px;border-bottom:1px solid #e2e5ee}th{background:#efedfb;text-align:left}td.num{text-align:right;font-variant-numeric:tabular-nums}td:first-child,th:first-child{width:7%;text-align:center}td:nth-child(2),th:nth-child(2){width:19%}tfoot td{background:#efedfb;font-weight:bold;border-top:2px solid #6958ca}tr{break-inside:avoid}footer{margin:10px 0;font-size:8pt;color:#75819a}</style></head><body><header><h1>${html(t.title)}</h1><small>${html(t.player)}: ${html(player)} | ${html(df(result.period.start))} → ${html(df(result.period.end))} | ${html(t.days)}: ${rows.length}</small></header><table><thead><tr><th>No.</th><th>${html(t.date)}</th><th>${html(t.silver)}</th><th>${html(t.gold)}</th><th>${html(t.direct)}</th><th>${html(t.sum)}</th></tr></thead><tbody>${lines}</tbody><tfoot><tr><td colspan="2">${html(t.total)}</td>${sums.map(x=>`<td class="num">${nfmt(x)}</td>`).join('')}</tr></tfoot></table><footer>${html(t.help)}</footer></body></html>`;
+ const page=`<!doctype html><html lang="${lang}"><head><meta charset="UTF-8"><title>${html(t.title)} - ${html(player)}</title><style>@page{size:A4 landscape;margin:12mm 12mm 14mm}body{font-family:"Noto Sans CJK TC","Noto Sans CJK JP","Microsoft JhengHei","Yu Gothic",Arial,sans-serif;color:#24324b;font-size:10pt;margin:0}header{margin-bottom:12px;border-bottom:2px solid #6f5fca;padding-bottom:12px}h1{font-size:19pt;margin:0 0 5px}small{color:#58647b}table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{padding:6px;border-bottom:1px solid #e2e5ee}th{background:#efedfb;text-align:left}td.num{text-align:right;font-variant-numeric:tabular-nums}td:first-child,th:first-child{width:7%;text-align:center}td:nth-child(2),th:nth-child(2){width:19%}tfoot td{background:#efedfb;font-weight:bold;border-top:2px solid #6958ca}tr{break-inside:avoid}footer{margin:10px 0;font-size:8pt;color:#75819a}</style></head><body><header><h1>${html(t.title)}</h1><small>${html(t.player)}: ${html(player)} | ${html(df(result.period.start))} → ${html(df(result.period.end))} | ${html(t.days)}: ${rows.length} | ${html(goldInfo)}: ${fmt(result.totals.gold_gained)} / ${fmt(result.totals.gold_spent||0)} / ${fmt(result.totals.gold_end||0)}</small></header><table><thead><tr><th>No.</th><th>${html(t.date)}</th><th>${html(t.silver)}</th><th>${html(t.gold)}</th><th>${html(t.direct)}</th><th>${html(t.sum)}</th></tr></thead><tbody>${lines}</tbody><tfoot><tr><td colspan="2">${html(t.total)}</td>${sums.map(x=>`<td class="num">${nfmt(x)}</td>`).join('')}</tr></tfoot></table><footer>${html(t.help)}</footer></body></html>`;
  if(isAndroidApp()){window.Android.printHtml(page);return;}
  const w=window.open('','_blank');if(!w){setNotice(T('popupBlocked'),'error');return;}
  w.document.open();w.document.write(page);w.document.close();w.onload=()=>setTimeout(()=>w.print(),250);

@@ -68,7 +68,7 @@ def validated(raw:dict)->dict:
        initial_silver=0,silver_used_month=(data.get('silver_used_nov',70000) if old else 0),
        gold_used_month=(data.get('gold_used_nov',6) if old else 0),damage_g=5.82,
        forecast_mode='fixed',monthly_growth_g=0.04,boss_entries={},completion_mode='auto',
-       ongoing_core_bought=0,ongoing_bonus_bought=0)
+       ongoing_core_bought=0,ongoing_bonus_bought=0,initial_gold=0,ongoing_core_payment='none',start_event=None)
     for k,v in defaults.items():data.setdefault(k,v)
     try:
         first=date.fromisoformat(data['start_date']);last=date.fromisoformat(data['end_date'])
@@ -78,7 +78,7 @@ def validated(raw:dict)->dict:
     if first<START or first>last or (last-first).days>3652:
         raise ValueError('Ngày bắt đầu/kết thúc không hợp lệ, hoặc kế hoạch vượt 10 năm.')
     data['_start']=first;data['_end']=last;data['snapshot_type']='start_of_day'
-    for fld in ('initial_quartz','initial_silver','silver_used_month','gold_used_month','ongoing_core_bought','ongoing_bonus_bought'):
+    for fld in ('initial_quartz','initial_silver','silver_used_month','gold_used_month','ongoing_core_bought','ongoing_bonus_bought','initial_gold'):
         val=data[fld]
         if isinstance(val,bool) or not isinstance(val,(int,float)) or not math.isfinite(val) or int(val)!=val or not 0<=val<=10**10:
             raise ValueError(f'{fld}: phải nhập số nguyên không âm.')
@@ -105,13 +105,27 @@ def validated(raw:dict)->dict:
         if any(not math.isfinite(x) or not 0<=x<=BOSS_MAX_CONFIRMED_G for x in hits):raise ValueError('Sát thương boss phải 0–24,5G.')
         if hits:clean[day_s]={'hits':hits,'best':max(hits),'mode':'thực tế'}
     data['boss_entries']=clean
-    monday=START+timedelta(weeks=(first-START).days//7)
-    global_week=(monday-START).days//7
-    event_start=monday+timedelta(days=1);event_end=monday+timedelta(days=5 if global_week%4==0 else 6)
+    global_week=(first-START).days//7
+    if data['start_event'] is None:
+        data['start_event']=NAMES[global_week%4]  # migrate existing saved profiles
+    if data['start_event'] not in NAMES:
+        raise ValueError('Sự kiện tuần đầu không hợp lệ.')
+    data['_start_week']=global_week
+    data['_start_event_index']=NAMES.index(data['start_event'])
+    event_ix=data['_start_event_index']
+    monday=START+timedelta(weeks=global_week)
+    event_start=monday+timedelta(days=1);event_end=monday+timedelta(days=5 if event_ix==0 else 6)
+    if data['ongoing_core_payment'] not in ('none','quartz','gold'):
+        raise ValueError('Phương thức thanh toán cũ không hợp lệ.')
+    if event_ix==1 and data['ongoing_core_bought']:
+        if data['ongoing_core_payment'] not in ('quartz','gold'):
+            raise ValueError('Phải khai báo đá tím hoặc vàng cho lượt Chuẩn bị toàn diện đã mua.')
+    elif data['ongoing_core_payment']!='none':
+        raise ValueError('Chỉ khai báo phương thức cũ khi đang mua dở Chuẩn bị toàn diện.')
     active=event_start<first<=event_end
     if not active and (data['ongoing_core_bought'] or data['ongoing_bonus_bought']):
         raise ValueError('Không được khai báo lượt đã mua khi đầu ngày không nằm giữa sự kiện.')
-    if data['ongoing_core_bought']>CORE_UNITS[global_week%4] or data['ongoing_bonus_bought']>(MARKET_BONUS_LIMIT if global_week%4==3 else 0):
+    if data['ongoing_core_bought']>CORE_UNITS[event_ix] or data['ongoing_bonus_bought']>(MARKET_BONUS_LIMIT if event_ix==3 else 0):
         raise ValueError('Số lượt đã mua vượt giới hạn sự kiện.')
     return data
 
@@ -125,11 +139,12 @@ def get_weeks(data):
         base=data['damage_g']+(shift*data['monthly_growth_g'] if data['forecast_mode']=='growth' else 0)
         actual=data['boss_entries'].get(monday.isoformat())
         damage=actual['best'] if actual else round(max(0,base),4)
+        event_ix=(data['_start_event_index']+i-data['_start_week'])%4
         event_start=monday+timedelta(days=1)
-        event_end=monday+timedelta(days=5 if i%4==0 else 6)
+        event_end=monday+timedelta(days=5 if event_ix==0 else 6)
         w=dict(date=monday.isoformat(),global_week=i+1,week_end=(monday+timedelta(days=6)).isoformat(),
           event_start=event_start.isoformat(),event_end=event_end.isoformat(),
-          event=NAMES[i%4],kind=EVENT_KIND[i%4],core_units=CORE_UNITS[i%4],
+          event=NAMES[event_ix],kind=EVENT_KIND[event_ix],core_units=CORE_UNITS[event_ix],
           reward_boss=boss_reward(damage),damage_g=damage,
           damage_source=actual['mode'] if actual else 'dự báo',hits=actual['hits'] if actual else [])
         all_weeks.append(w)
@@ -137,7 +152,8 @@ def get_weeks(data):
             w=dict(w,index=len(weeks)+1,deadline=min(event_end,last).isoformat(),
               first_buy_day=max(event_start,first).isoformat(),
               core_before=data['ongoing_core_bought'] if i==(first-START).days//7 else 0,
-              bonus_before=data['ongoing_bonus_bought'] if i==(first-START).days//7 else 0)
+              bonus_before=data['ongoing_bonus_bought'] if i==(first-START).days//7 else 0,
+              payment_before=data['ongoing_core_payment'] if i==(first-START).days//7 else 'none')
             weeks.append(w)
     return weeks,all_weeks
 
@@ -190,17 +206,34 @@ def optimize(raw):
     # Whole 5,000-stone transactions are a deliberate practical schedule choice.
     silver={j:model.add('silver_'+d.isoformat(),0,50) for j,d in enumerate(days)
             if d.weekday() in (0,5,6) or d.day==1 or d==month_last_day(d.year,d.month) or d==last or d==first}
-    gold={m:model.add('gold_'+m,0,24-(data['gold_used_month'] if m==first.strftime('%Y-%m') else 0)) for m in months}
+    # Gold must be EXCHANGED before it can be spent in Comprehensive Preparation.
+    # Candidate exchanges occur on event deadlines and at period/month ends.
+    exchange_days={i for i,d in enumerate(days) if d==month_last_day(d.year,d.month) or d==last}
+    exchange_days.update(deadline_index)
+    gold_day={i:model.add('gold_'+days[i].isoformat(),0,24-(data['gold_used_month'] if days[i].strftime('%Y-%m')==first.strftime('%Y-%m') else 0)) for i in sorted(exchange_days)}
+    # 0/1 selection per Comprehensive Preparation: never mix payment types.
+    pay_gold={};core_gold={}
+    for i,w in enumerate(weeks):
+        if w['kind']!='quartz':continue
+        count=w['core_units']-w['core_before']
+        locked=w['payment_before']
+        pay_gold[i]=model.add('method_gold_'+str(i),1 if locked=='gold' else 0,0 if locked=='quartz' else 1)
+        core_gold[i]=model.add('gold_units_'+str(i),0,count)
+        # Gold units = total new units if gold method, else zero (big-M).
+        model.rule({core_gold[i]:1,core[i]:-1},-np.inf,0)
+        model.rule({core_gold[i]:1,pay_gold[i]:-count},-np.inf,0)
+        model.rule({core_gold[i]:1,core[i]:-1,pay_gold[i]:-count},-count,np.inf)
     for i,w in enumerate(weeks):
         model.rule({core[i]:1,full[i]:-(w['core_units']-w['core_before'])},0,np.inf)
         if i in extras:model.rule({extras[i]:1,full[i]:-(MARKET_BONUS_LIMIT-w['bonus_before'])},-np.inf,0)
     for m in months:
         quota=(250000-(data['silver_used_month'] if m==first.strftime('%Y-%m') else 0))//5000
         model.rule({j:1 for di,j in silver.items() if days[di].strftime('%Y-%m')==m},-np.inf,quota)
+        model.rule({v:1 for di,v in gold_day.items() if days[di].strftime('%Y-%m')==m},-np.inf,24-(data['gold_used_month'] if m==first.strftime('%Y-%m') else 0))
     # Bound cumulative balances by each day's end, after earning today's fixed income,
     # completing event purchases whose deadline is today, and buying gold on month-end.
     income=0
-    q_terms={};s_terms={}
+    q_terms={};s_terms={};g_terms={}
     weekly_at_deadline=defaultdict(list)
     for i,idx in enumerate(deadline_index):weekly_at_deadline[idx].append(i)
     for di,d in enumerate(days):
@@ -209,15 +242,20 @@ def optimize(raw):
             var=silver[di]
             q_terms[var]=-5000;s_terms[var]=5000
         for i in weekly_at_deadline[di]:
-            if weeks[i]['kind']=='quartz':q_terms[core[i]]=-5000
+            if weeks[i]['kind']=='quartz':
+                q_terms[core[i]]=-5000
+                q_terms[core_gold[i]]=5000
+                g_terms[core_gold[i]]=-500
             else:s_terms[core[i]]=-5000
             if i in extras:s_terms[extras[i]]=-10000
-        if d==month_last_day(d.year,d.month) or d==last:
-            q_terms[gold[d.strftime('%Y-%m')]]=-5000
+        if di in gold_day:
+            q_terms[gold_day[di]]=-5000
+            g_terms[gold_day[di]]=500
         model.rule(q_terms.copy(),-data['initial_quartz']-income,np.inf)
         model.rule(s_terms.copy(),-data['initial_silver'],np.inf)
+        model.rule(g_terms.copy(),-data['initial_gold'],np.inf)
     objectives=({j:-1 for j in full},{j:-1 for j in core},
-                {j:-1 for j in extras.values()},{j:-1 for j in gold.values()})
+                {j:-1 for j in extras.values()},{j:-1 for j in gold_day.values()})
     extra=[];stages=[];sol=None
     for stage,objective in enumerate(objectives):
         if objective:
@@ -241,17 +279,26 @@ def optimize(raw):
         bought=int(sol[var])
         extra.append(({var:1},bought,bought))
         early_market_priority.append(dict(event_index=i+1,date=weeks[i]['event_start'],bought=bought+weeks[i]['bonus_before'],missed=MARKET_BONUS_LIMIT-bought-weeks[i]['bonus_before']))
+    # After preserving gross gold exchanges and earliest Markets, prefer using
+    # quartz for Comprehensive Preparation when feasible. This keeps gold in stock.
+    # In quartz-short scenarios the solver can still use gold without losing core rewards.
+    if core_gold:
+        res=model.solve({v:1 for v in core_gold.values()},extra,timeout=50)
+        if res.x is not None and res.status==0:
+            sol=np.rint(res.x).astype(int)
+            chosen_gold_units=sum(int(sol[v]) for v in core_gold.values())
+            extra.append(({v:1 for v in core_gold.values()},chosen_gold_units,chosen_gold_units))
     # Optional gold-in-earlier-month tie-break is AFTER all Market positions.
-    earlier={gold[m]:-(len(months)-i) for i,m in enumerate(months)}
+    earlier={var:-(len(days)-di) for di,var in gold_day.items()}
     res=model.solve(earlier,extra,timeout=20)
     if res.x is not None and res.status==0:sol=np.rint(res.x).astype(int)
     if [sum(int(sol[j]) for j in full),sum(int(sol[j]) for j in core),
-        sum(int(sol[j]) for j in extras.values()),sum(int(sol[j]) for j in gold.values())]!=stages:
+        sum(int(sol[j]) for j in extras.values()),sum(int(sol[j]) for j in gold_day.values())]!=stages:
         raise AssertionError('Thay đổi điểm ưu tiên của các cấp trên.')
     if any(int(sol[extras[row['event_index']-1]])+weeks[row['event_index']-1]['bonus_before']!=row['bought'] for row in early_market_priority):
         raise AssertionError('Thay đổi ưu tiên Chợ sớm.')
     # Recover exact daily balances of the deferred-to-deadline plan.
-    daily=[];q=data['initial_quartz'];s=data['initial_silver'];gold_total=0
+    daily=[];q=data['initial_quartz'];s=data['initial_silver'];g=data['initial_gold'];gold_total=0
     for di,d in enumerate(days):
         m=d.strftime('%Y-%m')
         b=monday_week.get(d)
@@ -266,24 +313,28 @@ def optimize(raw):
         for i in due:
             core_cost=int(sol[core[i]])*5000
             bonus_cost=int(sol[extras[i]])*10000 if i in extras else 0
-            if weeks[i]['kind']=='quartz':qc+=core_cost
+            if weeks[i]['kind']=='quartz':qc+=core_cost-int(sol[core_gold[i]])*5000
             else:sc+=core_cost+bonus_cost
-        q-=qc;s-=sc
-        gold_times=int(sol[gold[m]]) if d==month_last_day(d.year,d.month) or d==last else 0
-        q-=gold_times*5000;gold_total+=gold_times*500
+        gold_times=int(sol[gold_day[di]]) if di in gold_day else 0
+        q-=gold_times*5000;g+=gold_times*500;gold_total+=gold_times*500
+        gc=sum(int(sol[core_gold[i]])*500 for i in due if i in core_gold)
+        q-=qc;s-=sc;g-=gc
         daily.append(dict(date=d.isoformat(),month=m,weekday=d.weekday(),boss=boss,mission=mission,workshop=workshop,
             quartz_income=earned[di],silver_exchanged=sx,gold_times=gold_times,gold_gained=gold_times*500,
-            event_silver=sc,event_quartz=qc,quartz_balance=q,silver_balance=s))
-        if min(q,s)<0:raise AssertionError('Âm tài nguyên tại '+d.isoformat())
+            event_silver=sc,event_quartz=qc,event_gold=gc,quartz_balance=q,silver_balance=s,gold_balance=g))
+        if min(q,s,g)<0:raise AssertionError('Âm tài nguyên tại '+d.isoformat())
     # For core and bonus purchases we can shift installments earlier within
     # their own week, as long as every intermediate balance remains nonnegative.
     # This works with crossing-month weeks and preserves monthly gold quotas.
-    baseline={resource:[r[resource+'_balance'] for r in daily] for resource in ('quartz','silver')}
+    baseline={resource:[r[resource+'_balance'] for r in daily] for resource in ('quartz','silver','gold')}
     purchases=[]
     for i,w in enumerate(weeks):
         begin=day_index[date.fromisoformat(w['first_buy_day'])];deadline=deadline_index[i]
         core_n=int(sol[core[i]]);bonus_n=int(sol[extras[i]]) if i in extras else 0
-        kinds=[('Cốt lõi',5000,core_n,w['kind']),('Chợ bổ sung',10000,bonus_n,'silver')]
+        gold_n=int(sol[core_gold[i]]) if i in core_gold else 0
+        kinds=[('Cốt lõi',5000,core_n-gold_n,w['kind']),
+               ('Cốt lõi',500,gold_n,'gold'),
+               ('Chợ bổ sung',10000,bonus_n,'silver')]
         for cat,cost,count,resource in kinds:
             for _ in range(count):
                 # All possible purchase days belong to the actual opening window.
@@ -308,9 +359,11 @@ def optimize(raw):
     for i,r in enumerate(daily):
         r['event_silver']=sum(p['cost'] for p in bought_by_day[r['date']] if p['resource']=='silver')
         r['event_quartz']=sum(p['cost'] for p in bought_by_day[r['date']] if p['resource']=='quartz')
+        r['event_gold']=sum(p['cost'] for p in bought_by_day[r['date']] if p['resource']=='gold')
         r['quartz_balance']=baseline['quartz'][i]
         r['silver_balance']=baseline['silver'][i]
-        if min(r['quartz_balance'],r['silver_balance'])<0:raise AssertionError('Giao dịch sớm gây âm số dư')
+        r['gold_balance']=baseline['gold'][i]
+        if min(r['quartz_balance'],r['silver_balance'],r['gold_balance'])<0:raise AssertionError('Giao dịch sớm gây âm số dư')
     # Do not allow even a single event purchase on a forbidden weekday.
     for p in purchases:
         ev=weeks[p['event_index']-1]
@@ -322,29 +375,31 @@ def optimize(raw):
     # Transactions are replayed in real order with accurate post-transaction
     # balances, rather than repeating the final balance for every same-day tx.
     transactions=[]
-    q_replay=data['initial_quartz'];s_replay=data['initial_silver']
+    q_replay=data['initial_quartz'];s_replay=data['initial_silver'];g_replay=data['initial_gold']
     for r in daily:
         d=r['date'];q_replay+=r['quartz_income']
         if r['silver_exchanged']:
             x=r['silver_exchanged'];q_replay-=x;s_replay+=x
             transactions.append(dict(date=d,moment='Sau thu nhập trong ngày',type='Đổi bạc',
-                quartz_used=x,silver_used=0,silver_gained=x,gold_gained=0,
-                quartz_left=q_replay,silver_left=s_replay))
+                quartz_used=x,silver_used=0,silver_gained=x,gold_gained=0,gold_spent=0,
+                quartz_left=q_replay,silver_left=s_replay,gold_left=g_replay))
+        if r['gold_times']:
+            x=r['gold_times']*5000;q_replay-=x;g_replay+=r['gold_gained']
+            transactions.append(dict(date=d,moment='Trước thanh toán sự kiện',type='Mua vàng',
+                quartz_used=x,silver_used=0,silver_gained=0,gold_gained=r['gold_gained'],gold_spent=0,
+                gold_times=r['gold_times'],quartz_left=q_replay,silver_left=s_replay,gold_left=g_replay))
         for purchase in bought_by_day[d]:
             cost=purchase['cost'];res=purchase['resource']
             if res=='silver':s_replay-=cost
+            elif res=='gold':g_replay-=cost
             else:q_replay-=cost
             transactions.append(dict(date=d,moment='Trong thời gian sự kiện',
                 type='Mua '+purchase['category'],event=purchase['event'],
                 quartz_used=cost if res=='quartz' else 0,
                 silver_used=cost if res=='silver' else 0,
-                silver_gained=0,gold_gained=0,quartz_left=q_replay,silver_left=s_replay))
-        if r['gold_times']:
-            amount=r['gold_times']*5000;q_replay-=amount
-            transactions.append(dict(date=d,moment='Cuối ngày, trước reset',type='Mua vàng',
-                quartz_used=amount,silver_used=0,silver_gained=0,gold_gained=r['gold_gained'],
-                gold_times=r['gold_times'],quartz_left=q_replay,silver_left=s_replay))
-        if min(q_replay,s_replay)<0 or q_replay!=r['quartz_balance'] or s_replay!=r['silver_balance']:
+                silver_gained=0,gold_gained=0,gold_spent=cost if res=='gold' else 0,
+                payment_resource=res,quartz_left=q_replay,silver_left=s_replay,gold_left=g_replay))
+        if min(q_replay,s_replay,g_replay)<0 or q_replay!=r['quartz_balance'] or s_replay!=r['silver_balance'] or g_replay!=r['gold_balance']:
             raise AssertionError('Lệch sổ giao dịch ngày '+d)
     event_results=[]
     for i,w in enumerate(weeks):
@@ -353,14 +408,16 @@ def optimize(raw):
         event_purchases=[p for p in purchases if p['event_index']==w['index']]
         spent_s=sum(p['cost'] for p in event_purchases if p['resource']=='silver')
         spent_q=sum(p['cost'] for p in event_purchases if p['resource']=='quartz')
+        spent_g=sum(p['cost'] for p in event_purchases if p['resource']=='gold')
         last=week_rows[-1]
         event_results.append({**w,'core_bought':int(sol[core[i]])+w['core_before'],'core_planned':int(sol[core[i]]),'core_complete':int(sol[core[i]])+w['core_before']==w['core_units'],
             'bonus_bought':int(sol[extras[i]])+w['bonus_before'] if i in extras else 0,'bonus_planned':int(sol[extras[i]]) if i in extras else 0,
             'bonus_limit':MARKET_BONUS_LIMIT if i in extras else 0,
             'bonus_missed':MARKET_BONUS_LIMIT-int(sol[extras[i]])-w['bonus_before'] if i in extras else 0,
             'bonus_reason':('Giới hạn tài nguyên/hạn mức sau khi ưu tiên sự kiện cốt lõi, tổng lượt Chợ và tổng vàng. Các Chợ sớm đã được ưu tiên trước.' if i in extras and int(sol[extras[i]])+w['bonus_before']<MARKET_BONUS_LIMIT else ''),
-            'silver_spent':spent_s,'quartz_spent':spent_q,
-            'quartz_after_event':last['quartz_balance'],'silver_after_event':last['silver_balance'],
+            'silver_spent':spent_s,'quartz_spent':spent_q,'gold_spent':spent_g,
+            'payment_method':('gold' if int(sol[pay_gold[i]]) else 'quartz') if i in pay_gold and int(sol[core[i]])+w['core_before']>0 else ('none' if i in pay_gold else 'silver'),
+            'quartz_after_event':last['quartz_balance'],'silver_after_event':last['silver_balance'],'gold_after_event':last['gold_balance'],
             'completion_date':max((p['date'] for p in event_purchases),default=None),
             'purchase_days':len(set(p['date'] for p in event_purchases)),
             'mission_income':sum(r['mission'] for r in week_rows),
@@ -376,18 +433,20 @@ def optimize(raw):
             silver_exchanged=sx,gold_times=gt,gold_gained=gt*500,
             core_complete=sum(e['core_complete'] for e in evs),core_total=len(evs),
             market_bonus=sum(e['bonus_bought'] for e in evs),
-            silver_spent=sum(r['event_silver'] for r in rows),quartz_spent=sum(r['event_quartz'] for r in rows),
+            silver_spent=sum(r['event_silver'] for r in rows),quartz_spent=sum(r['event_quartz'] for r in rows),gold_spent=sum(r['event_gold'] for r in rows),
             silver_quota_left=250000-(data['silver_used_month'] if m==first.strftime('%Y-%m') else 0)-sx,
             gold_quota_left=24-(data['gold_used_month'] if m==first.strftime('%Y-%m') else 0)-gt,
-            quartz_end=end['quartz_balance'],silver_end=end['silver_balance']))
+            quartz_end=end['quartz_balance'],silver_end=end['silver_balance'],gold_end=end['gold_balance']))
     q_end=daily[-1]['quartz_balance'];s_end=daily[-1]['silver_balance']
     total_silver=sum(m['silver_exchanged'] for m in monthly)
     total_quartz_event=sum(m['quartz_spent'] for m in monthly)
     total_silver_event=sum(m['silver_spent'] for m in monthly)
     gt=sum(m['gold_times'] for m in monthly)
+    gold_spent=sum(m['gold_spent'] for m in monthly)
     income_total=sum(earned)
     assert q_end==data['initial_quartz']+income_total-total_silver-total_quartz_event-gt*5000
     assert s_end==data['initial_silver']+total_silver-total_silver_event
+    assert daily[-1]['gold_balance']==data['initial_gold']+gt*500-gold_spent
     assert all(m['silver_quota_left']>=0 and m['gold_quota_left']>=0 for m in monthly)
     # The last event ends on Sunday 30 April 2028; no partial event is needed.
     totals=dict(initial_quartz=data['initial_quartz'],initial_silver=data['initial_silver'],
@@ -396,11 +455,11 @@ def optimize(raw):
         core_units_bought=sum(e['core_bought'] for e in event_results),
         core_units_max=sum(e['core_units'] for e in event_results),
         bonus_bought=sum(e['bonus_bought'] for e in event_results),bonus_max=len(extras)*MARKET_BONUS_LIMIT,bonus_per_market_max=MARKET_BONUS_LIMIT,
-        silver_exchanged=total_silver,gold_times=gt,gold_gained=gt*500,
+        silver_exchanged=total_silver,gold_times=gt,gold_gained=gt*500,gold_spent=gold_spent,initial_gold=data['initial_gold'],gold_end=daily[-1]['gold_balance'],
         quartz_event_spent=total_quartz_event,silver_event_spent=total_silver_event,
         quartz_end=q_end,silver_end=s_end,
         note='Số dư đầu ngày do người dùng nhập; lịch sự kiện từ thứ Ba, tháng và ngày đích tùy chọn.')
-    return {'early_market_priority':early_market_priority, 'priority_rule':'core > total market bonus > total gold > earliest market > scheduling','input':{k:v for k,v in data.items() if k not in ('boss_entries','_start','_end')},'period':{'start':data['start_date'],'end':data['end_date'],'days':len(days),'snapshot':'start_of_day'},'boss_entries':data['boss_entries'],
+    return {'early_market_priority':early_market_priority, 'priority_rule':'core > total market bonus > gross gold exchanges > earliest market > scheduling','input':{k:v for k,v in data.items() if k not in ('boss_entries','_start','_end','_start_week','_start_event_index')},'period':{'start':data['start_date'],'end':data['end_date'],'days':len(days),'snapshot':'start_of_day'},'boss_entries':data['boss_entries'],
         'totals':totals,'events':event_results,'months':monthly,'transactions':transactions,
         'transaction_days':group_transactions(transactions,daily),
         'purchases':purchases,'checkpoints':daily,'daily':daily,'stages':stages,'months_count':len(months)}

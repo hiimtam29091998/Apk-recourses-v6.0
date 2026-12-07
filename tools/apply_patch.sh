@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Run inside the root of your existing Apk-recourses-v5.0 repository,
-# after extracting KhoangThach_Mobile_v6_HiGHS_WASM_PATCH.zip.
+# Run inside the root of your existing Android repository,
+# after extracting KhoangThach_v7_2_PATCH_GitHub.zip.
 set -euo pipefail
 if [[ ! -f app/build.gradle || ! -f .github/workflows/build-apk.yml ]]; then
-  echo 'ERROR: Run inside Apk-recourses-v5.0 repository root after unzip.' >&2
+  echo 'ERROR: Run from the Android repository root after unzip.' >&2
   exit 1
 fi
 rm -f app/src/main/python/optimizer.py app/src/main/python/server.py
@@ -13,3 +13,5 @@ if grep -E "install ['\"](scipy|numpy)['\"]" app/build.gradle; then
   exit 1
 fi
 printf 'OK: Android runtime uses HiGHS WASM; Python reporting is independent of SciPy.\n'
+
+if ! grep -q "initial_gold" app/src/main/assets/optimizer.js; then echo "Missing gold inventory support" >&2; exit 1; fi
