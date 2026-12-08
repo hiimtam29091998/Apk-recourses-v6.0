@@ -1,4 +1,4 @@
-name: Build Khoang Thach v7.2 Android APK
+name: Build Khoang Thach v7.3 Android APK
 on:
   workflow_dispatch:
   push:
@@ -36,14 +36,16 @@ jobs:
           node --check app/src/main/assets/optimizer.js
           node --check app/src/main/assets/solver-worker.js
           node --check app/src/main/assets/app.js
-      - name: Test boss, event synchronization and exclusive Preparation payment
+      - name: Test v7.3 boss, Hunter silver, synchronization and exclusive Preparation payment
         run: |
           python -m pip install --quiet 'scipy>=1.11,<2' xlsxwriter
           node tests/test_boss_milestones.js
+          node tests/test_v73_hunter.js
+          python -m unittest discover -s tests -p 'test_v73_hunter.py' -v
           node tests/test_v7_dynamic.js
           node tests/test_v72_features.js
           python -m unittest discover -s tests -p 'test_v72_features.py' -v
-          python -m unittest discover -s tests -p 'test_optimizer.py' -v
+          python tests/test_export_schema.py
       - name: Test actual HiGHS WASM on Node.js
         run: node tests/test_highs_wasm_node.cjs
       - name: Verify Python export modules
@@ -63,6 +65,6 @@ jobs:
       - name: Upload installable APK
         uses: actions/upload-artifact@v4
         with:
-          name: Khoang-Thach-v7.2-APK
+          name: Khoang-Thach-v7.3-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error

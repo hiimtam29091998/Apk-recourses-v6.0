@@ -287,7 +287,15 @@
     "Vàng còn cuối kỳ": "Vàng còn cuối kỳ",
     "Phương thức Chuẩn bị toàn diện": "Phương thức Chuẩn bị toàn diện",
     "gold": "Vàng",
-    "quartz": "Đá tím"
+    "quartz": "Đá tím",
+    "Bạc nhiệm vụ Thợ săn": "Bạc nhiệm vụ Thợ săn",
+    "Phí bổ sung Thợ săn": "Phí bổ sung Thợ săn",
+    "Kỳ Thợ săn (1–5)": "Kỳ Thợ săn (1–5)",
+    "Bạc nhận nhiệm vụ Thợ săn": "Bạc nhận nhiệm vụ Thợ săn",
+    "Bạc chi phí bổ sung Thợ săn": "Bạc chi phí bổ sung Thợ săn",
+    "Bạc ròng từ cơ chế Thợ săn": "Bạc ròng từ cơ chế Thợ săn",
+    "Chi phí bổ sung Thợ săn": "Chi phí bổ sung Thợ săn",
+    "Thưởng nhiệm vụ Thợ săn": "Thưởng nhiệm vụ Thợ săn"
   },
   "en": {
     "brand": "MINERAL PLANNER",
@@ -577,7 +585,15 @@
     "Vàng còn cuối kỳ": "Ending gold",
     "Phương thức Chuẩn bị toàn diện": "Preparation payment method",
     "gold": "Gold",
-    "quartz": "Amethyst"
+    "quartz": "Amethyst",
+    "Bạc nhiệm vụ Thợ săn": "Hunter task silver",
+    "Phí bổ sung Thợ săn": "Additional Hunter fee",
+    "Kỳ Thợ săn (1–5)": "Hunter period (1–5)",
+    "Bạc nhận nhiệm vụ Thợ săn": "Hunter silver earned",
+    "Bạc chi phí bổ sung Thợ săn": "Hunter surcharge silver",
+    "Bạc ròng từ cơ chế Thợ săn": "Net Hunter silver",
+    "Chi phí bổ sung Thợ săn": "Hunter additional fee",
+    "Thưởng nhiệm vụ Thợ săn": "Hunter task reward"
   },
   "zh-Hant": {
     "brand": "礦石規劃",
@@ -867,7 +883,15 @@
     "Vàng còn cuối kỳ": "期末金塊",
     "Phương thức Chuẩn bị toàn diện": "全面準備付款方式",
     "gold": "金塊",
-    "quartz": "紫晶"
+    "quartz": "紫晶",
+    "Bạc nhiệm vụ Thợ săn": "賞金獵人任務銀塊",
+    "Phí bổ sung Thợ săn": "賞金獵人附加費",
+    "Kỳ Thợ săn (1–5)": "賞金獵人期次（1–5）",
+    "Bạc nhận nhiệm vụ Thợ săn": "賞金獵人銀塊收入",
+    "Bạc chi phí bổ sung Thợ săn": "賞金獵人銀塊附加支出",
+    "Bạc ròng từ cơ chế Thợ săn": "賞金獵人淨銀塊",
+    "Chi phí bổ sung Thợ săn": "賞金獵人附加費",
+    "Thưởng nhiệm vụ Thợ săn": "賞金獵人任務獎勵"
   },
   "ja": {
     "brand": "鉱石プランナー",
@@ -1157,6 +1181,14 @@
     "Vàng còn cuối kỳ": "終了時の金",
     "Phương thức Chuẩn bị toàn diện": "総合準備の支払方法",
     "gold": "金",
-    "quartz": "アメジスト"
+    "quartz": "アメジスト",
+    "Bạc nhiệm vụ Thợ săn": "賞金ハンター日課の銀",
+    "Phí bổ sung Thợ săn": "賞金ハンター追加費用",
+    "Kỳ Thợ săn (1–5)": "賞金ハンター回次（1〜5）",
+    "Bạc nhận nhiệm vụ Thợ săn": "賞金ハンター銀収入",
+    "Bạc chi phí bổ sung Thợ săn": "賞金ハンター追加銀支出",
+    "Bạc ròng từ cơ chế Thợ săn": "賞金ハンター純銀",
+    "Chi phí bổ sung Thợ săn": "賞金ハンター追加費用",
+    "Thưởng nhiệm vụ Thợ săn": "賞金ハンター日課報酬"
   }
 }

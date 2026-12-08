@@ -1,0 +1,46 @@
+KHOÁNG THẠCH v7.3 - BÁO CÁO KIỂM THỬ MÃ NGUỒN
+Ngày tổng hợp: 08/12/2026
+
+1) ĐÃ KIỂM TRA TRỰC TIẾP TRÊN MÃ NGUỒN
+- Python/Android reference: tests/test_v73_hunter.py: 9/9 PASS.
+- Python/v7.2 preparation/weekly-event compatibility: tests/test_v72_features.py: 8/8 PASS.
+- Windows/Web Python new tests: tests/test_v73_windows.py: 5/5 PASS.
+- JavaScript ↔ Python (v7.3): tests/test_v73_hunter.js: 6/6 PASS.
+- JavaScript ↔ Python (v7.2 bundle payments, short cases): tests/test_v72_features.js: 4/4 PASS.
+- JavaScript ↔ Python (flexible days): tests/test_v7_dynamic.js: 5/5 PASS.
+- Boss milestones JS ↔ Python: 20 boundary values PASS, including 1,2G=0, 1,208G=60, 2G=6.000 and 6,12G=15.000.
+- Android JS parse using node --check: PASS.
+- Python syntax using python -m compileall: PASS.
+- Python export module smoke test: PASS.
+- XLSX sample created and opened/validated in preparation; PDF sample created and visually checked.
+
+2) KỊCH BẢN MẪU ĐÃ ĐỐI CHIẾU (16–22/11/2026)
+- Sự kiện tuần bắt đầu: Thợ săn tiền thưởng.
+- Chu kỳ Thợ săn: kỳ thứ 4 trong chu kỳ 5 kỳ.
+- Số dư đầu kỳ: 150.000 bạc, 100.000 đá tím; 24 lượt đổi vàng trong tháng đã sử dụng.
+- Sát thương boss: 6,12G = 15.000 đá tím.
+- Bạc thưởng nhiệm vụ 6 ngày: +30.000, ghi nhận vào cuối từng ngày.
+- Bạc chi phần thưởng cốt lõi: 30.000.
+- Bạc chi thêm tại kỳ Thợ săn thứ 4: 40.000.
+- Bạc đổi từ đá tím trong kịch bản: 0.
+- Bạc cuối kỳ: 110.000.
+- Mỗi ngày số dư bạc trước thưởng nhiệm vụ đều không âm.
+
+3) CÁC GIỚI HẠN CHƯA XÁC MINH
+- Chưa biên dịch APK trong môi trường này, chưa kiểm thử thiết bị Samsung thực tế.
+- Bước tải highs@1.15.4, chạy HiGHS WebAssembly thực và Gradle sẽ được kiểm tra trong GitHub Actions khi người dùng push mã nguồn.
+- Kiểm thử tham chiếu lịch 532 ngày và một kịch bản v7.2 dài bị quá thời gian trong môi trường hiện tại; không ghi nhận những ca này là PASS. Thay bằng ca ngắn có kiểm định tương đương và ca chu kỳ 5 kỳ bằng Python.
+- Bộ test_optimizer.py và reference/optimizer_scipy.py là kiểm thử/bộ giải tĩnh lịch sử, không phải nguồn sự thật cho cơ chế Hunter v7.3; CI dùng test_v73_hunter.py, test_v72_features.py và các kiểm thử ngày động thay thế.
+- Chu kỳ Thợ săn 5 kỳ yêu cầu người dùng nhập đúng vị trí kỳ đầu; mặc định =1 là giả định dự báo, không tự xác minh được từ game.
+- Phí 40.000 bạc chỉ bắt buộc khi sự kiện Hunter ở vị trí 4/5 được ghi nhận hoàn thành phần thưởng cốt lõi.
+
+4) CÁCH CHẠY THỬ TRÊN GITHUB CODESPACES
+python -m pip install --quiet 'scipy>=1.11,<2' xlsxwriter
+python -m unittest discover -s tests -p 'test_v73_hunter.py' -v
+node tests/test_boss_milestones.js
+node tests/test_v73_hunter.js
+node tests/test_v7_dynamic.js
+node tests/test_v72_features.js
+python tests/test_export_schema.py
+
+LƯU Ý: Mã nguồn đã triển khai và kiểm thử; kết quả trên KHÔNG đồng nghĩa đã có APK biên dịch thành công.

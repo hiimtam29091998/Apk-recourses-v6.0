@@ -28,9 +28,9 @@ function reward(g){
  if(!finite(g)||g<0)throw Error('Sát thương boss phải là số không âm.');
  if(g>24.5)throw Error('Chưa có quy tắc thưởng boss trên 24,5G; hãy cập nhật mốc thưởng.');
  const damage=Math.round(g*1e9);
- if(damage<2000000000)return 0;
- let earned=6000;
- for(const [lo,hi] of [[2000000000,5000000000],[5000000000,7200000000],[7200000000,14000000000],[14000000000,24500000000]]){
+ if(damage<=1200000000)return 0;
+ let earned=0;
+ for(const [lo,hi] of [[1200000000,2000000000],[2000000000,5000000000],[5000000000,7200000000],[7200000000,14000000000],[14000000000,24500000000]]){
   const step=(hi-lo)/100;
   const complete=Math.min(100,Math.floor(Math.max(0,Math.min(hi,damage)-lo)/step));
   earned+=complete*60;
@@ -44,7 +44,8 @@ function validate(raw){
   silver_used_month:old?(raw.silver_used_nov??70000):0,
   gold_used_month:old?(raw.gold_used_nov??6):0,damage_g:5.82,forecast_mode:'fixed',
   monthly_growth_g:0.04,boss_entries:{},completion_mode:'auto',
-  ongoing_core_bought:0,ongoing_bonus_bought:0,initial_gold:0,ongoing_core_payment:'none',start_event:null, ...raw};
+  ongoing_core_bought:0,ongoing_bonus_bought:0,initial_gold:0,ongoing_core_payment:'none',start_event:null,
+  hunter_cycle_start:1,hunter_mission_mode:'all',hunter_missed_dates:[],ongoing_hunter_extra_paid:false, ...raw};
  // Legacy profiles had Nov-2026 quotas. New fields only apply to the selected start month.
  if(!validISO(d.start_date)||!validISO(d.end_date)||d.start_date<ANCHOR||d.end_date<d.start_date)
    throw Error('Ngày bắt đầu/kết thúc không hợp lệ. Ngày kết thúc phải sau ngày bắt đầu.');
@@ -52,6 +53,11 @@ function validate(raw){
  for(const k of ['initial_quartz','initial_silver','silver_used_month','gold_used_month','ongoing_core_bought','ongoing_bonus_bought','initial_gold']){
   if(!Number.isSafeInteger(d[k])||d[k]<0||d[k]>1e10)throw Error(k+' phải là số nguyên không âm.');
  }
+ if(![1,2,3,4,5].includes(d.hunter_cycle_start))throw Error('Vị trí chu kỳ Thợ săn phải từ 1 đến 5.');
+ if(!['all','none'].includes(d.hunter_mission_mode))throw Error('Chế độ nhiệm vụ Thợ săn không hợp lệ.');
+ if(!Array.isArray(d.hunter_missed_dates)||d.hunter_missed_dates.length>3660||d.hunter_missed_dates.some(x=>!validISO(x)))throw Error('Ngày bỏ lỡ nhiệm vụ Thợ săn không hợp lệ.');
+ d.hunter_missed_dates=[...new Set(d.hunter_missed_dates)].sort();
+ if(typeof d.ongoing_hunter_extra_paid!=='boolean')throw Error('Trạng thái đã trả phí Thợ săn phải là đúng/sai.');
  if(d.silver_used_month>250000||d.gold_used_month>24)throw Error('Hạn mức đổi bạc hoặc vàng của tháng bắt đầu đã vượt quy định.');
  if(!finite(d.damage_g)||d.damage_g<0||d.damage_g>24.5||!finite(d.monthly_growth_g)||Math.abs(d.monthly_growth_g)>1)throw Error('Sát thương hoặc tăng trưởng boss không hợp lệ.');
  if(!['fixed','growth','manual'].includes(d.forecast_mode)||!['auto','early','sunday'].includes(d.completion_mode))throw Error('Chế độ dự báo hoặc hoàn thành không hợp lệ.');
@@ -74,6 +80,7 @@ function validate(raw){
  } else if(d.ongoing_core_payment!=='none')throw Error('Chỉ nhập phương thức thanh toán khi đang mua dở Chuẩn bị toàn diện.');
  const active=d.start_date>current.event_start && d.start_date<=current.event_end;
  if(!active&&(d.ongoing_core_bought||d.ongoing_bonus_bought))throw Error('Không thể nhập lượt đã mua nếu đầu ngày bắt đầu không nằm giữa sự kiện.');
+ if(d.ongoing_hunter_extra_paid && (current.event!=='Thợ săn tiền thưởng'||!active||![4,5].includes(d.hunter_cycle_start)))throw Error('Chỉ nhập phí Thợ săn đã trả khi đang ở giữa kỳ Thợ săn.');
  if(d.ongoing_core_bought>current.core_units||d.ongoing_bonus_bought>(current.event==='Chợ lấp lánh'?MARKET_BONUS_LIMIT:0))
    throw Error('Số lượt đã mua trong sự kiện hiện tại vượt giới hạn.');
  d.snapshot_type='start_of_day';
@@ -82,14 +89,19 @@ function validate(raw){
 function weeksFor(d){
  const weeks=[],all=[];
  const start=eventIndexForDay(d.start_date),end=eventIndexForDay(d.end_date);
+ let hunterCount=0;
  for(let n=start;n<=end;n++){
-  const w=eventData(n,d);all.push(w);
+  const w=eventData(n,d);
+  w.hunter_cycle_index=w.event==='Thợ săn tiền thưởng'?(d.hunter_cycle_start-1+hunterCount++)%5+1:0;
+  w.hunter_extra_required=w.hunter_cycle_index>=4;
+  all.push(w);
   if(w.event_start<=d.end_date&&w.event_end>=d.start_date){
    w.index=weeks.length+1;w.deadline=w.event_end<d.end_date?w.event_end:d.end_date;
    w.first_buy_day=w.event_start>d.start_date?w.event_start:d.start_date;
    w.core_before=n===start?d.ongoing_core_bought:0;
    w.bonus_before=n===start?d.ongoing_bonus_bought:0;
    w.payment_before=n===start?d.ongoing_core_payment:'none';
+   w.hunter_extra_before=n===start?d.ongoing_hunter_extra_paid:false;
    weeks.push(w);
   }
  }
@@ -130,8 +142,8 @@ function groupTransactions(transactions,daily){
   else if(t.type.startsWith('Mua ')){qe+=t.quartz_used;if(t.type==='Mua Cốt lõi')core+=(t.quartz_used+t.silver_used)/5000+(t.gold_spent||0)/500;if(t.type==='Mua Chợ bổ sung')bonus+=t.silver_used/10000;}
   if(t.event&&!events.includes(t.event))events.push(t.event);
  }
- const labels=[];if(qs)labels.push('Đổi bạc');labels.push(...events);if(qg)labels.push('Mua vàng');
- rows.push({date:day.date,event:events.join('; ')||'·',action:labels.join(' + ')||'·',quartz_income:day.quartz_income,quartz_to_silver:qs,silver_gained:sg,silver_spent:sp,quartz_event_spent:qe,quartz_to_gold:qg,gold_times:gt,gold_gained:gain,gold_spent:gspent,quartz_end:day.quartz_balance,silver_end:day.silver_balance,gold_end:day.gold_balance,core_units:core,bonus_units:bonus,transaction_count:txs.length,details:txs});
+ const labels=[];if(qs)labels.push('Đổi bạc');if(day.hunter_silver_income)labels.push('Thưởng nhiệm vụ Thợ săn');labels.push(...events);if(qg)labels.push('Mua vàng');
+ rows.push({date:day.date,event:events.join('; ')||'·',action:labels.join(' + ')||'·',quartz_income:day.quartz_income,quartz_to_silver:qs,silver_gained:sg,silver_spent:sp,hunter_silver_income:day.hunter_silver_income||0,hunter_extra_spent:day.hunter_extra_spent||0,quartz_event_spent:qe,quartz_to_gold:qg,gold_times:gt,gold_gained:gain,gold_spent:gspent,quartz_end:day.quartz_balance,silver_end:day.silver_balance,gold_end:day.gold_balance,core_units:core,bonus_units:bonus,transaction_count:txs.length,details:txs});
  }
  return rows;
 }
@@ -140,8 +152,12 @@ function optimize(raw,solver){
  const months=[...new Set(days.map(x=>x.slice(0,7)))],dayIds=new Map(days.map((x,i)=>[x,i]));
  const deadlineIndex=weeks.map(w=>dayIds.get(w.deadline)),mondays=new Map(group.all.map(w=>[w.date,w]));
  const earned=days.map(x=>1176+(weekday(x)<6?9000:0)+(mondays.get(x)?.reward_boss||0));
+ const skipped=new Set(d.hunter_missed_dates),hunterByDay=new Map();
+ weeks.forEach((w,i)=>{if(w.event==='Thợ săn tiền thưởng')days.forEach((day,j)=>{if(day>=w.event_start&&day<=w.event_end&&weekday(day)>=1&&weekday(day)<=6)hunterByDay.set(j,i);});});
+ const hunterAwards=days.map((day,j)=>hunterByDay.has(j)&&d.hunter_mission_mode==='all'&&!skipped.has(day)?5000:0);
  const model=new LPBuilder(),core=weeks.map((w,i)=>model.add('core'+i,0,w.core_units-w.core_before)),full=weeks.map((w,i)=>model.add('full'+i,0,1));
- const extras=new Map(),silver=new Map(),goldByDay=new Map(),payGold=new Map(),coreGold=new Map();
+ const extras=new Map(),silver=new Map(),goldByDay=new Map(),payGold=new Map(),coreGold=new Map(),hunterFee=new Map();
+ weeks.forEach((w,i)=>{if(w.hunter_extra_required&&!w.hunter_extra_before)hunterFee.set(i,40000);});
  weeks.forEach((w,i)=>{if(w.event==='Chợ lấp lánh')extras.set(i,model.add('extra'+i,0,MARKET_BONUS_LIMIT-w.bonus_before));});
  days.forEach((x,j)=>{if([0,5,6].includes(weekday(x))||x.slice(8)==='01'||x===monthEnd(x)||x===d.end_date||x===d.start_date)silver.set(j,model.add('silver'+x,0,50));});
  // Exchange gold at event deadlines or on the last day of a month/plan.
@@ -161,12 +177,13 @@ function optimize(raw,solver){
  months.forEach(m=>{const terms={};for(const [j,v] of silver)if(days[j].startsWith(m))terms[v]=1;model.rule(terms,-Infinity,Math.floor((250000-(m===d.start_date.slice(0,7)?d.silver_used_month:0))/5000));
   const gt={};for(const [j,v] of goldByDay)if(days[j].startsWith(m))gt[v]=1;model.rule(gt,-Infinity,24-(m===d.start_date.slice(0,7)?d.gold_used_month:0));});
  const due=new Map();deadlineIndex.forEach((j,i)=>{if(!due.has(j))due.set(j,[]);due.get(j).push(i);});
- let inc=0,qterms={},sterms={},gterms={};
+ let inc=0,hunterBefore=0,qterms={},sterms={},gterms={};
  days.forEach((x,j)=>{
   inc+=earned[j];if(silver.has(j)){qterms[silver.get(j)]=-5000;sterms[silver.get(j)]=5000;}
-  for(const i of due.get(j)||[]){if(weeks[i].kind==='quartz'){qterms[core[i]]=-5000;qterms[coreGold.get(i)]=5000;gterms[coreGold.get(i)]=-500;}else sterms[core[i]]=-5000;if(extras.has(i))sterms[extras.get(i)]=-10000;}
+  for(const i of due.get(j)||[]){if(weeks[i].kind==='quartz'){qterms[core[i]]=-5000;qterms[coreGold.get(i)]=5000;gterms[coreGold.get(i)]=-500;}else sterms[core[i]]=-5000;if(extras.has(i))sterms[extras.get(i)]=-10000;if(hunterFee.has(i))sterms[full[i]]=(sterms[full[i]]||0)-hunterFee.get(i);}
   if(goldByDay.has(j)){qterms[goldByDay.get(j)]=-5000;gterms[goldByDay.get(j)]=500;}
-  model.rule(qterms,-d.initial_quartz-inc,Infinity);model.rule(sterms,-d.initial_silver,Infinity);model.rule(gterms,-d.initial_gold,Infinity);
+  model.rule(qterms,-d.initial_quartz-inc,Infinity);model.rule(sterms,-d.initial_silver-hunterBefore,Infinity);model.rule(gterms,-d.initial_gold,Infinity);
+  hunterBefore+=hunterAwards[j];
  });
  const objs=[Object.fromEntries(full.map(v=>[v,-1])),Object.fromEntries(core.map(v=>[v,-1])),Object.fromEntries([...extras.values()].map(v=>[v,-1])),Object.fromEntries([...goldByDay.values()].map(v=>[v,-1]))];
  let extra=[],stages=[],sol=null;
@@ -217,49 +234,52 @@ function optimize(raw,solver){
  days.forEach((day,j)=>{
   const m=day.slice(0,7),b=mondays.get(day),boss=b?.reward_boss||0,mission=weekday(day)<6?9000:0;
   q+=earned[j];let sx=silver.has(j)?sol[silver.get(j)]*5000:0;q-=sx;s+=sx;
-  let sc=0,qc=0;for(const i of due.get(j)||[]){const c=sol[core[i]]*5000,bonus=extras.has(i)?sol[extras.get(i)]*10000:0;if(weeks[i].kind==='quartz')qc+=c-sol[coreGold.get(i)]*5000;else sc+=c+bonus;}
+  let sc=0,qc=0;for(const i of due.get(j)||[]){const c=sol[core[i]]*5000,bonus=extras.has(i)?sol[extras.get(i)]*10000:0;if(weeks[i].kind==='quartz')qc+=c-sol[coreGold.get(i)]*5000;else sc+=c+bonus;if(hunterFee.has(i))sc+=hunterFee.get(i)*sol[full[i]];}
   const gt=goldByDay.has(j)?sol[goldByDay.get(j)]:0;q-=gt*5000;g+=gt*500;goldTotal+=gt*500;
   let gc=0;for(const i of due.get(j)||[])if(coreGold.has(i))gc+=sol[coreGold.get(i)]*500;
   q-=qc;s-=sc;g-=gc;
-  daily.push({date:day,month:m,weekday:weekday(day),boss,mission,workshop:1176,quartz_income:earned[j],silver_exchanged:sx,gold_times:gt,gold_gained:gt*500,event_silver:sc,event_quartz:qc,event_gold:gc,quartz_balance:q,silver_balance:s,gold_balance:g});
-  if(q<0||s<0||g<0)throw Error('Âm tài nguyên tại '+day);
+  if(q<0||s<0||g<0)throw Error('Dùng bạc nhiệm vụ Thợ săn trước khi nhận: '+day);
+  s+=hunterAwards[j];
+  daily.push({date:day,month:m,weekday:weekday(day),boss,mission,workshop:1176,quartz_income:earned[j],hunter_silver_income:hunterAwards[j],hunter_extra_spent:(due.get(j)||[]).reduce((a,i)=>a+(hunterFee.has(i)?hunterFee.get(i)*sol[full[i]]:0),0),silver_exchanged:sx,gold_times:gt,gold_gained:gt*500,event_silver:sc,event_quartz:qc,event_gold:gc,quartz_balance:q,silver_balance:s,gold_balance:g});
  });
  const balances={quartz:daily.map(r=>r.quartz_balance),silver:daily.map(r=>r.silver_balance),gold:daily.map(r=>r.gold_balance)},purchases=[];
  weeks.forEach((w,i)=>{
   const begin=dayIds.get(w.first_buy_day),end=deadlineIndex[i];
   const goldCount=coreGold.has(i)?sol[coreGold.get(i)]:0;
-  for(const [cat,cost,count,resource] of [['Cốt lõi',5000,sol[core[i]]-goldCount,w.kind],['Cốt lõi',500,goldCount,'gold'],['Chợ bổ sung',10000,extras.has(i)?sol[extras.get(i)]:0,'silver']]){
+  for(const [cat,cost,count,resource] of [['Cốt lõi',5000,sol[core[i]]-goldCount,w.kind],['Cốt lõi',500,goldCount,'gold'],['Chợ bổ sung',10000,extras.has(i)?sol[extras.get(i)]:0,'silver'],['Phí Thợ săn',40000,hunterFee.has(i)?sol[full[i]]:0,'silver']]){
    for(let n=0;n<count;n++){
     const sat=Math.max(begin,Math.min(end,dateDiff(addDays(w.date,5),d.start_date))); let order=d.completion_mode==='sunday'?[end]:d.completion_mode==='auto'?[sat,...Array.from({length:sat-begin},(_,k)=>begin+k),...Array.from({length:end-sat},(_,k)=>sat+k+1)]:Array.from({length:end-begin+1},(_,k)=>begin+k);
-    let chosen=end;for(const j of order){if(j===end||Math.min(...balances[resource].slice(j,end))>=cost){chosen=j;break;}}
+    let chosen=end;for(const j of order){if(j===end||balances[resource].slice(j,end).every((value,k)=>value-(resource==='silver'?hunterAwards[j+k]:0)>=cost)){chosen=j;break;}}
     purchases.push({date:days[chosen],event_index:w.index,event:w.event,category:cat,resource,cost});
     for(let j=chosen;j<end;j++)balances[resource][j]-=cost;
    }
   }
  });
  const byDate=new Map();for(const p of purchases){if(!byDate.has(p.date))byDate.set(p.date,[]);byDate.get(p.date).push(p);}
- daily.forEach((r,j)=>{r.event_silver=(byDate.get(r.date)||[]).filter(p=>p.resource==='silver').reduce((a,b)=>a+b.cost,0);r.event_quartz=(byDate.get(r.date)||[]).filter(p=>p.resource==='quartz').reduce((a,b)=>a+b.cost,0);r.event_gold=(byDate.get(r.date)||[]).filter(p=>p.resource==='gold').reduce((a,b)=>a+b.cost,0);r.quartz_balance=balances.quartz[j];r.silver_balance=balances.silver[j];r.gold_balance=balances.gold[j];if(r.quartz_balance<0||r.silver_balance<0||r.gold_balance<0)throw Error('Âm tài nguyên khi mua sớm '+r.date);});
+ daily.forEach((r,j)=>{r.event_silver=(byDate.get(r.date)||[]).filter(p=>p.resource==='silver').reduce((a,b)=>a+b.cost,0);r.event_quartz=(byDate.get(r.date)||[]).filter(p=>p.resource==='quartz').reduce((a,b)=>a+b.cost,0);r.event_gold=(byDate.get(r.date)||[]).filter(p=>p.resource==='gold').reduce((a,b)=>a+b.cost,0);r.quartz_balance=balances.quartz[j];r.silver_balance=balances.silver[j];r.gold_balance=balances.gold[j];r.hunter_extra_spent=(byDate.get(r.date)||[]).filter(p=>p.category==='Phí Thợ săn').reduce((a,p)=>a+p.cost,0);if(r.silver_balance-r.hunter_silver_income<0)throw Error('Dùng thưởng Thợ săn trước khi nhận '+r.date);if(r.quartz_balance<0||r.silver_balance<0||r.gold_balance<0)throw Error('Âm tài nguyên khi mua sớm '+r.date);});
  for(const p of purchases){const w=weeks[p.event_index-1];if(p.date<w.event_start||p.date>w.deadline||weekday(p.date)===0||(w.event==='Trường bắn đoạt bảo'&&weekday(p.date)===6))throw Error('Giao dịch ngoài thời gian sự kiện.');}
  const transactions=[];let qr=d.initial_quartz,sr=d.initial_silver,gr=d.initial_gold;
  for(const r of daily){qr+=r.quartz_income;const day=r.date;
   if(r.silver_exchanged){const x=r.silver_exchanged;qr-=x;sr+=x;transactions.push({date:day,moment:'Sau thu nhập trong ngày',type:'Đổi bạc',quartz_used:x,silver_used:0,silver_gained:x,gold_gained:0,gold_spent:0,quartz_left:qr,silver_left:sr,gold_left:gr});}
   if(r.gold_times){const x=r.gold_times*5000;qr-=x;gr+=r.gold_gained;transactions.push({date:day,moment:'Trước thanh toán sự kiện',type:'Mua vàng',quartz_used:x,silver_used:0,silver_gained:0,gold_gained:r.gold_gained,gold_spent:0,gold_times:r.gold_times,quartz_left:qr,silver_left:sr,gold_left:gr});}
   for(const p of byDate.get(day)||[]){if(p.resource==='silver')sr-=p.cost;else if(p.resource==='gold')gr-=p.cost;else qr-=p.cost;
-   transactions.push({date:day,moment:'Trong thời gian sự kiện',type:'Mua '+p.category,event:p.event,quartz_used:p.resource==='quartz'?p.cost:0,silver_used:p.resource==='silver'?p.cost:0,silver_gained:0,gold_gained:0,gold_spent:p.resource==='gold'?p.cost:0,payment_resource:p.resource,quartz_left:qr,silver_left:sr,gold_left:gr});}
-  if(qr!==r.quartz_balance||sr!==r.silver_balance||gr!==r.gold_balance||qr<0||sr<0||gr<0)throw Error('Lệch đối soát ngày '+day);
+   transactions.push({date:day,moment:'Trong thời gian sự kiện',type:p.category==='Phí Thợ săn'?'Chi phí bổ sung Thợ săn':'Mua '+p.category,event:p.event,quartz_used:p.resource==='quartz'?p.cost:0,silver_used:p.resource==='silver'?p.cost:0,silver_gained:0,gold_gained:0,gold_spent:p.resource==='gold'?p.cost:0,payment_resource:p.resource,quartz_left:qr,silver_left:sr,gold_left:gr});}
+  if(qr<0||sr<0||gr<0)throw Error('Dùng bạc nhiệm vụ chưa nhận ngày '+day);
+  if(r.hunter_silver_income){sr+=r.hunter_silver_income;transactions.push({date:day,moment:'Cuối ngày, sau khi hoàn thành nhiệm vụ',type:'Thưởng nhiệm vụ Thợ săn',event:'Thợ săn tiền thưởng',quartz_used:0,silver_used:0,silver_gained:r.hunter_silver_income,gold_gained:0,gold_spent:0,quartz_left:qr,silver_left:sr,gold_left:gr});}
+  if(qr!==r.quartz_balance||sr!==r.silver_balance||gr!==r.gold_balance)throw Error('Lệch đối soát ngày '+day);
  }
  const events=weeks.map((w,i)=>{
   const ps=purchases.filter(p=>p.event_index===w.index),last=daily[deadlineIndex[i]],spent_s=ps.filter(p=>p.resource==='silver').reduce((a,p)=>a+p.cost,0),spent_q=ps.filter(p=>p.resource==='quartz').reduce((a,p)=>a+p.cost,0),spent_g=ps.filter(p=>p.resource==='gold').reduce((a,p)=>a+p.cost,0);
   const begin=Math.max(0,dateDiff(w.date,d.start_date)),rows=daily.slice(begin,deadlineIndex[i]+1);
-  return {...w,core_bought:sol[core[i]]+w.core_before,core_planned:sol[core[i]],core_complete:sol[core[i]]+w.core_before===w.core_units,bonus_bought:extras.has(i)?sol[extras.get(i)]+w.bonus_before:0,bonus_planned:extras.has(i)?sol[extras.get(i)]:0,bonus_limit:extras.has(i)?MARKET_BONUS_LIMIT:0,bonus_missed:extras.has(i)?MARKET_BONUS_LIMIT-sol[extras.get(i)]-w.bonus_before:0,bonus_reason:extras.has(i)&&sol[extras.get(i)]+w.bonus_before<MARKET_BONUS_LIMIT?'Giới hạn tài nguyên/hạn mức sau khi ưu tiên sự kiện cốt lõi, tổng lượt Chợ và tổng vàng. Các Chợ sớm đã được ưu tiên trước.':'',silver_spent:spent_s,quartz_spent:spent_q,gold_spent:spent_g,payment_method:payGold.has(i)?((sol[core[i]]+w.core_before)>0?(sol[payGold.get(i)]?'gold':'quartz'):'none'):'silver',quartz_after_event:last.quartz_balance,silver_after_event:last.silver_balance,gold_after_event:last.gold_balance,completion_date:ps.length?ps.reduce((a,p)=>p.date>a?p.date:a,ps[0].date):null,purchase_days:new Set(ps.map(p=>p.date)).size,mission_income:rows.reduce((a,r)=>a+r.mission,0),workshop_income:rows.reduce((a,r)=>a+r.workshop,0),income_total:rows.reduce((a,r)=>a+r.quartz_income,0)};
+  return {...w,core_bought:sol[core[i]]+w.core_before,core_planned:sol[core[i]],core_complete:sol[core[i]]+w.core_before===w.core_units,bonus_bought:extras.has(i)?sol[extras.get(i)]+w.bonus_before:0,bonus_planned:extras.has(i)?sol[extras.get(i)]:0,bonus_limit:extras.has(i)?MARKET_BONUS_LIMIT:0,bonus_missed:extras.has(i)?MARKET_BONUS_LIMIT-sol[extras.get(i)]-w.bonus_before:0,bonus_reason:extras.has(i)&&sol[extras.get(i)]+w.bonus_before<MARKET_BONUS_LIMIT?'Giới hạn tài nguyên/hạn mức sau khi ưu tiên sự kiện cốt lõi, tổng lượt Chợ và tổng vàng. Các Chợ sớm đã được ưu tiên trước.':'',silver_spent:spent_s,quartz_spent:spent_q,gold_spent:spent_g,hunter_silver_income:rows.reduce((a,r)=>a+r.hunter_silver_income,0),hunter_extra_spent:ps.filter(p=>p.category==='Phí Thợ săn').reduce((a,p)=>a+p.cost,0),payment_method:payGold.has(i)?((sol[core[i]]+w.core_before)>0?(sol[payGold.get(i)]?'gold':'quartz'):'none'):'silver',quartz_after_event:last.quartz_balance,silver_after_event:last.silver_balance,gold_after_event:last.gold_balance,completion_date:ps.length?ps.reduce((a,p)=>p.date>a?p.date:a,ps[0].date):null,purchase_days:new Set(ps.map(p=>p.date)).size,mission_income:rows.reduce((a,r)=>a+r.mission,0),workshop_income:rows.reduce((a,r)=>a+r.workshop,0),income_total:rows.reduce((a,r)=>a+r.quartz_income,0)};
  });
  const monthly=months.map(m=>{
   const rows=daily.filter(r=>r.month===m),evs=events.filter(e=>e.date.startsWith(m)),end=rows[rows.length-1],sx=rows.reduce((a,r)=>a+r.silver_exchanged,0),gt=rows.reduce((a,r)=>a+r.gold_times,0);
-  return {month:m,quartz_income:rows.reduce((a,r)=>a+r.quartz_income,0),silver_exchanged:sx,gold_times:gt,gold_gained:gt*500,core_complete:evs.filter(e=>e.core_complete).length,core_total:evs.length,market_bonus:evs.reduce((a,e)=>a+e.bonus_bought,0),silver_spent:rows.reduce((a,r)=>a+r.event_silver,0),quartz_spent:rows.reduce((a,r)=>a+r.event_quartz,0),gold_spent:rows.reduce((a,r)=>a+r.event_gold,0),silver_quota_left:250000-(m===d.start_date.slice(0,7)?d.silver_used_month:0)-sx,gold_quota_left:24-(m===d.start_date.slice(0,7)?d.gold_used_month:0)-gt,quartz_end:end.quartz_balance,silver_end:end.silver_balance,gold_end:end.gold_balance};
+  return {month:m,quartz_income:rows.reduce((a,r)=>a+r.quartz_income,0),silver_exchanged:sx,gold_times:gt,gold_gained:gt*500,core_complete:evs.filter(e=>e.core_complete).length,core_total:evs.length,market_bonus:evs.reduce((a,e)=>a+e.bonus_bought,0),hunter_silver_income:rows.reduce((a,r)=>a+r.hunter_silver_income,0),hunter_extra_spent:rows.reduce((a,r)=>a+r.hunter_extra_spent,0),silver_spent:rows.reduce((a,r)=>a+r.event_silver,0),quartz_spent:rows.reduce((a,r)=>a+r.event_quartz,0),gold_spent:rows.reduce((a,r)=>a+r.event_gold,0),silver_quota_left:250000-(m===d.start_date.slice(0,7)?d.silver_used_month:0)-sx,gold_quota_left:24-(m===d.start_date.slice(0,7)?d.gold_used_month:0)-gt,quartz_end:end.quartz_balance,silver_end:end.silver_balance,gold_end:end.gold_balance};
  });
  const qt=earned.reduce((a,v)=>a+v,0),sx=monthly.reduce((a,r)=>a+r.silver_exchanged,0),qs=monthly.reduce((a,r)=>a+r.quartz_spent,0),ss=monthly.reduce((a,r)=>a+r.silver_spent,0),gt=monthly.reduce((a,r)=>a+r.gold_times,0),gs=monthly.reduce((a,r)=>a+r.gold_spent,0),end=daily[daily.length-1];
- if(end.quartz_balance!==d.initial_quartz+qt-sx-qs-gt*5000||end.silver_balance!==d.initial_silver+sx-ss||end.gold_balance!==d.initial_gold+gt*500-gs||monthly.some(m=>m.gold_quota_left<0||m.silver_quota_left<0))throw Error('Lỗi đối soát tổng hoặc hạn mức.');
- const totals={initial_quartz:d.initial_quartz,initial_silver:d.initial_silver,initial_gold:d.initial_gold,income_quartz:qt,quartz_total:d.initial_quartz+qt,core_complete:events.filter(e=>e.core_complete).length,core_total:events.length,core_units_bought:events.reduce((a,e)=>a+e.core_bought,0),core_units_max:events.reduce((a,e)=>a+e.core_units,0),bonus_bought:events.reduce((a,e)=>a+e.bonus_bought,0),bonus_max:events.filter(e=>e.event==='Chợ lấp lánh').length*MARKET_BONUS_LIMIT,bonus_per_market_max:MARKET_BONUS_LIMIT,silver_exchanged:sx,gold_times:gt,gold_gained:gt*500,gold_spent:gs,gold_end:end.gold_balance,quartz_event_spent:qs,silver_event_spent:ss,quartz_end:end.quartz_balance,silver_end:end.silver_balance,note:'Bộ giải HiGHS WebAssembly offline. Ưu tiên các Chợ lấp lánh sớm nhất trong các nghiệm có cùng số lượt cốt lõi, lượt Chợ và tổng vàng. Sự kiện mở thứ Ba; Trường bắn kết thúc thứ Bảy; sự kiện khác Chủ nhật. Thời gian kế hoạch tùy chọn.'};
+ if(end.quartz_balance!==d.initial_quartz+qt-sx-qs-gt*5000||end.silver_balance!==d.initial_silver+sx+hunterAwards.reduce((a,v)=>a+v,0)-ss||end.gold_balance!==d.initial_gold+gt*500-gs||monthly.some(m=>m.gold_quota_left<0||m.silver_quota_left<0))throw Error('Lỗi đối soát tổng hoặc hạn mức.');
+ const totals={initial_quartz:d.initial_quartz,initial_silver:d.initial_silver,initial_gold:d.initial_gold,income_quartz:qt,quartz_total:d.initial_quartz+qt,core_complete:events.filter(e=>e.core_complete).length,core_total:events.length,core_units_bought:events.reduce((a,e)=>a+e.core_bought,0),core_units_max:events.reduce((a,e)=>a+e.core_units,0),bonus_bought:events.reduce((a,e)=>a+e.bonus_bought,0),bonus_max:events.filter(e=>e.event==='Chợ lấp lánh').length*MARKET_BONUS_LIMIT,bonus_per_market_max:MARKET_BONUS_LIMIT,silver_exchanged:sx,hunter_silver_income:hunterAwards.reduce((a,v)=>a+v,0),hunter_extra_spent:daily.reduce((a,r)=>a+r.hunter_extra_spent,0),hunter_silver_net:daily.reduce((a,r)=>a+r.hunter_silver_income-r.hunter_extra_spent,0),gold_times:gt,gold_gained:gt*500,gold_spent:gs,gold_end:end.gold_balance,quartz_event_spent:qs,silver_event_spent:ss,quartz_end:end.quartz_balance,silver_end:end.silver_balance,note:'Bộ giải HiGHS WebAssembly offline. Ưu tiên các Chợ lấp lánh sớm nhất trong các nghiệm có cùng số lượt cốt lõi, lượt Chợ và tổng vàng. Sự kiện mở thứ Ba; Trường bắn kết thúc thứ Bảy; sự kiện khác Chủ nhật. Thời gian kế hoạch tùy chọn.'};
  const boss_entries=d.boss_entries;const input=Object.fromEntries(Object.entries(d).filter(([k])=>k!=='boss_entries'));
  return {input,boss_entries,totals,events,months:monthly,transactions,transaction_days:groupTransactions(transactions,daily),purchases,checkpoints:daily,daily,stages,period:{start:d.start_date,end:d.end_date,days:days.length,snapshot:'start_of_day'},early_market_priority:earlyMarketPriority,priority_rule:'core > total market bonus > gross gold exchanges > earliest market > scheduling',months_count:months.length};
 }

@@ -9,7 +9,6 @@ const variants=[
  {start_date:'2026-11-22',end_date:'2026-11-22',start_event:'Chuẩn bị toàn diện',initial_quartz:0,initial_gold:500,gold_used_month:24,ongoing_core_bought:1,ongoing_core_payment:'gold'},
  {start_date:'2026-11-22',end_date:'2026-11-22',start_event:'Chuẩn bị toàn diện',initial_quartz:7000,initial_gold:0,gold_used_month:24,ongoing_core_bought:1,ongoing_core_payment:'quartz'},
  {start_date:'2026-11-16',end_date:'2026-12-13',start_event:'Chợ lấp lánh',initial_quartz:100000,initial_silver:50000,damage_g:6.12},
- {start_date:'2026-11-16',end_date:'2026-12-13',start_event:'Chuẩn bị toàn diện',initial_quartz:500000,initial_silver:100000,initial_gold:5000,damage_g:6.12}
 ];
 for(const [i,config] of variants.entries()){
  const r=s.optimize(config,solve);

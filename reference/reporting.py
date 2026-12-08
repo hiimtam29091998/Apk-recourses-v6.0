@@ -38,18 +38,21 @@ def group_transactions(transactions: list[dict], daily: list[dict]) -> list[dict
         bonus = sum(x['silver_used']//10000 for x in txs if x['type'] == 'Mua Chợ bổ sung')
         labels = []
         if q_to_s:labels.append('Đổi bạc')
+        if d.get('hunter_silver_income'):labels.append('Thưởng nhiệm vụ Thợ săn')
         labels.extend(event_names)
         if g_times:labels.append('Mua vàng')
         row = dict(date=date, event='; '.join(event_names) if event_names else '·',
             action=' + '.join(labels) if labels else '·',
             quartz_income=d['quartz_income'], quartz_to_silver=q_to_s,
             silver_gained=s_get, silver_spent=s_spent,
+            hunter_silver_income=d.get('hunter_silver_income',0),
+            hunter_extra_spent=d.get('hunter_extra_spent',0),
             quartz_event_spent=q_event, quartz_to_gold=q_to_g,
             gold_times=g_times, gold_gained=g_gain, gold_spent=g_spent,
             quartz_end=d['quartz_balance'], silver_end=d['silver_balance'], gold_end=d.get('gold_balance',0),
             core_units=core, bonus_units=bonus, transaction_count=len(txs),
             details=txs)
-        if (q_to_s != d['silver_exchanged'] or s_get != q_to_s or
+        if (q_to_s != d['silver_exchanged'] or s_get != q_to_s + d.get('hunter_silver_income',0) or
             s_spent != d['event_silver'] or q_event != d['event_quartz'] or
             q_to_g != d['gold_times'] * 5000 or
             g_times != d['gold_times'] or g_gain != d['gold_gained'] or g_spent != d.get('event_gold',0) or
@@ -76,6 +79,8 @@ def export_daily_transactions(rows: list[dict]) -> list[dict]:
         'Sự kiện': r['event'], 'Đá nhận trong ngày': r['quartz_income'],
         'Đá đổi bạc': r['quartz_to_silver'], 'Bạc nhận': r['silver_gained'],
         'Bạc chi sự kiện': r['silver_spent'],
+        'Bạc nhiệm vụ Thợ săn':r.get('hunter_silver_income',0),
+        'Bạc chi thêm Thợ săn':r.get('hunter_extra_spent',0),
         'Đá chi trực tiếp': r['quartz_event_spent'],
         'Đá đổi vàng': r['quartz_to_gold'],
         'Số lượt vàng': r['gold_times'], 'Vàng nhận': r['gold_gained'], 'Vàng chi sự kiện':r['gold_spent'],
