@@ -31,6 +31,7 @@ def make_export(r, profile_name='Nguoi_choi'):
             '05_Doi_bac.csv':[x for x in r['transactions'] if x['type']=='Đổi bạc'],
             '06_Doi_vang.csv':[x for x in r['transactions'] if x['type']=='Mua vàng'],
             '07_Theo_thang.csv':r['months'],
+            '11_Ve_su_kien.csv':[{'Tháng':m['month'],'Vé 5K thường':m.get('ticket_regular',0),'Vé CP 5K':m.get('ticket_preparation',0),'Vé 20K':m.get('ticket_premium',0),'Đá mua vé':m.get('ticket_spent',0),'Đá cuối ngày':m['quartz_end']} for m in r['months']],
             '08_Ton_kho_tung_ngay.csv':r['daily'],
             '09_Chi_tiet_giao_dich.csv':r['transactions'],
             '10_Luot_mua_su_kien.csv':r['purchases'],

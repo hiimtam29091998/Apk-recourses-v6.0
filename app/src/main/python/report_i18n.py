@@ -20,7 +20,9 @@ TECH={'date':'Ngày','month':'Tháng','event':'Sự kiện','type':'Loại','act
 'index':'Tuần','weekday':'Thứ','core_planned':'Cốt lõi','bonus_planned':'Chợ thêm',
 'completion_date':'Hoàn thành ngày','purchase_days':'Số ngày mua','income_quartz':'Thu đá',
 'hunter_silver_income':'Bạc nhiệm vụ Thợ săn','hunter_extra_spent':'Phí bổ sung Thợ săn','hunter_silver_net':'Bạc ròng từ cơ chế Thợ săn','hunter_cycle_index':'Kỳ Thợ săn (1–5)',
-'bonus_limit':'marketBonusLimitLabel','bonus_per_market_max':'marketBonusLimitLabel'}
+'ticket_spent':'Đá mua vé','tickets_regular':'Vé 5K thường','tickets_preparation':'Vé CP 5K','tickets_premium':'Vé 20K',
+    'ticket_regular':'Vé 5K thường','ticket_preparation':'Vé CP 5K','ticket_premium':'Vé 20K',
+    'bonus_limit':'marketBonusLimitLabel','bonus_per_market_max':'marketBonusLimitLabel'}
 SHEETS={'Tong quan':['Tổng quan','Overview','總覽','概要'],
 'Lich su kien':['Lịch sự kiện','Event Schedule','活動日程','イベント予定'],
 'Giao dich theo ngay':['Giao dịch theo ngày','Daily Trades','每日交易','日別取引'],
@@ -28,7 +30,8 @@ SHEETS={'Tong quan':['Tổng quan','Overview','總覽','概要'],
 'Doi vang':['Đổi vàng','Gold Exchanges','兌換黃金','金の交換'],
 'Ton kho hang ngay':['Tồn kho hằng ngày','Daily Balances','每日餘額','日別残高'],
 'Theo thang':['Theo tháng','Monthly','每月統計','月別集計'],
-'Boss':['Boss','Boss','首領','ボス'],
+'Ve su kien':['Vé sự kiện','Event Tickets','活動票券','イベントチケット'],
+    'Boss':['Boss','Boss','首領','ボス'],
 'Chi tiet goc':['Chi tiết gốc','Raw Trades','交易明細','取引明細']}
 LANGS=('vi','en','zh-Hant','ja')
 def tr(value,lang='vi'):

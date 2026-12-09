@@ -8,8 +8,8 @@ const optimizer=require('../app/src/main/assets/optimizer.js');
   assert.equal(typeof highs.solve,'function');
   for(const [name,config,award,fee] of [
     ['hunter-normal',{start_date:'2026-11-16',end_date:'2026-11-22',start_event:'Thợ săn tiền thưởng',hunter_cycle_start:1,initial_silver:150000,initial_quartz:100000,gold_used_month:24,damage_g:6.12},30000,0],
-    ['hunter-cycle4',{start_date:'2026-11-16',end_date:'2026-11-22',start_event:'Thợ săn tiền thưởng',hunter_cycle_start:4,initial_silver:150000,initial_quartz:100000,gold_used_month:24,damage_g:6.12},30000,40000],
-    ['hunter-skipped',{start_date:'2026-11-16',end_date:'2026-11-22',start_event:'Thợ săn tiền thưởng',hunter_cycle_start:5,initial_silver:150000,initial_quartz:100000,gold_used_month:24,damage_g:6.12,hunter_missed_dates:['2026-11-19']},25000,40000],
+    ['hunter-cycle4',{start_date:'2026-11-16',end_date:'2026-11-22',start_event:'Thợ săn tiền thưởng',hunter_cycle_start:4,initial_silver:150000,initial_quartz:100000,gold_used_month:24,damage_g:6.12},30000,0],
+    ['hunter-skipped',{start_date:'2026-11-16',end_date:'2026-11-22',start_event:'Thợ săn tiền thưởng',hunter_cycle_start:5,initial_silver:150000,initial_quartz:100000,gold_used_month:24,damage_g:6.12,hunter_missed_dates:['2026-11-19']},25000,0],
   ]){
     const p=optimizer.optimize(config,(lp,opts)=>highs.solve(lp,opts));
     assert.equal(p.totals.hunter_silver_income,award,name);

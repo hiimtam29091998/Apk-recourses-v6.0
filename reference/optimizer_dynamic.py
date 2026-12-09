@@ -70,7 +70,9 @@ def validated(raw:dict)->dict:
        gold_used_month=(data.get('gold_used_nov',6) if old else 0),damage_g=5.82,
        forecast_mode='fixed',monthly_growth_g=0.04,boss_entries={},completion_mode='auto',
        ongoing_core_bought=0,ongoing_bonus_bought=0,initial_gold=0,ongoing_core_payment='none',start_event=None,
-       hunter_cycle_start=1,hunter_mission_mode='all',hunter_missed_dates=[],ongoing_hunter_extra_paid=False)
+       hunter_cycle_start=1,hunter_mission_mode='all',hunter_missed_dates=[],ongoing_hunter_extra_paid=False,
+       tickets_enabled=True,ticket_reserve=25000,ticket_regular_used_month=0,
+       ticket_cp_used_month=2,ticket_premium_used_month=0)
     for k,v in defaults.items():data.setdefault(k,v)
     try:
         first=date.fromisoformat(data['start_date']);last=date.fromisoformat(data['end_date'])
@@ -80,11 +82,18 @@ def validated(raw:dict)->dict:
     if first<START or first>last or (last-first).days>3652:
         raise ValueError('Ngày bắt đầu/kết thúc không hợp lệ, hoặc kế hoạch vượt 10 năm.')
     data['_start']=first;data['_end']=last;data['snapshot_type']='start_of_day'
-    for fld in ('initial_quartz','initial_silver','silver_used_month','gold_used_month','ongoing_core_bought','ongoing_bonus_bought','initial_gold'):
+    for fld in ('initial_quartz','initial_silver','silver_used_month','gold_used_month','ongoing_core_bought','ongoing_bonus_bought','initial_gold',
+                'ticket_reserve','ticket_regular_used_month','ticket_cp_used_month','ticket_premium_used_month'):
         val=data[fld]
         if isinstance(val,bool) or not isinstance(val,(int,float)) or not math.isfinite(val) or int(val)!=val or not 0<=val<=10**10:
             raise ValueError(f'{fld}: phải nhập số nguyên không âm.')
         data[fld]=int(val)
+    if not isinstance(data['tickets_enabled'], bool):
+        raise ValueError('Bật/tắt mua vé không hợp lệ.')
+    if data['ticket_reserve'] not in (0,25000,50000):
+        raise ValueError('Chỉ chọn dự phòng 0, 25000 hoặc 50000 đá.')
+    if data['ticket_regular_used_month']>4 or data['ticket_cp_used_month']>20 or data['ticket_premium_used_month']>2:
+        raise ValueError('Số vé đã mua vượt hạn mức tháng.')
     if data['hunter_cycle_start'] not in (1,2,3,4,5):
         raise ValueError('Vị trí kỳ Thợ săn đầu tiên phải từ 1 đến 5.')
     if data['hunter_mission_mode'] not in ('all','none'):
@@ -144,8 +153,9 @@ def validated(raw:dict)->dict:
     active=event_start<first<=event_end
     if not active and (data['ongoing_core_bought'] or data['ongoing_bonus_bought']):
         raise ValueError('Không được khai báo lượt đã mua khi đầu ngày không nằm giữa sự kiện.')
-    if data['ongoing_hunter_extra_paid'] and (event_ix!=2 or not active or data['hunter_cycle_start'] not in (4,5)):
-        raise ValueError('Chỉ khai báo phí Thợ săn đã trả khi đang ở giữa kỳ Thợ săn.')
+    # v7.4: premium Hunter purchases are optional and not planned.
+    # Preserve legacy profile fields but never charge an additional 40,000 silver.
+    data['ongoing_hunter_extra_paid']=False
     if data['ongoing_core_bought']>CORE_UNITS[event_ix] or data['ongoing_bonus_bought']>(MARKET_BONUS_LIMIT if event_ix==3 else 0):
         raise ValueError('Số lượt đã mua vượt giới hạn sự kiện.')
     return data
@@ -169,7 +179,7 @@ def get_weeks(data):
             hunter_cycle_index=(data['hunter_cycle_start']-1+hunter_count)%5+1
             hunter_count+=1
         w=dict(hunter_cycle_index=hunter_cycle_index,
-          hunter_extra_required=(event_ix==2 and hunter_cycle_index in (4,5)),
+          hunter_extra_required=False,  # optional 40,000 Hunter upgrade removed in v7.4
           date=monday.isoformat(),global_week=i+1,week_end=(monday+timedelta(days=6)).isoformat(),
           event_start=event_start.isoformat(),event_end=event_end.isoformat(),
           event=NAMES[event_ix],kind=EVENT_KIND[event_ix],core_units=CORE_UNITS[event_ix],
@@ -262,8 +272,7 @@ def optimize(raw):
         model.rule({core_gold[i]:1,core[i]:-1},-np.inf,0)
         model.rule({core_gold[i]:1,pay_gold[i]:-count},-np.inf,0)
         model.rule({core_gold[i]:1,core[i]:-1,pay_gold[i]:-count},-count,np.inf)
-    hunter_fee={i:40000 for i,w in enumerate(weeks)
-                if w['hunter_extra_required'] and not w.get('hunter_extra_before')}
+    hunter_fee={}  # v7.4: optional 40,000 silver Hunter upgrade is NOT purchased.
     for i,w in enumerate(weeks):
         model.rule({core[i]:1,full[i]:-(w['core_units']-w['core_before'])},0,np.inf)
         if i in extras:model.rule({extras[i]:1,full[i]:-(MARKET_BONUS_LIMIT-w['bonus_before'])},-np.inf,0)
@@ -271,6 +280,38 @@ def optimize(raw):
         quota=(250000-(data['silver_used_month'] if m==first.strftime('%Y-%m') else 0))//5000
         model.rule({j:1 for di,j in silver.items() if days[di].strftime('%Y-%m')==m},-np.inf,quota)
         model.rule({v:1 for di,v in gold_day.items() if days[di].strftime('%Y-%m')==m},-np.inf,24-(data['gold_used_month'] if m==first.strftime('%Y-%m') else 0))
+    # V7.4: three monthly voucher families, as additional lexicographic MILP goals.
+    # Store purchases occur on the last day present in each month, after that day's
+    # scheduled base exchanges and event payments. Ticket inventory is assumed to
+    # carry forward; no invented voucher event windows.
+    ticket_names=('regular','preparation','premium')
+    ticket_price={'regular':5000,'preparation':5000,'premium':20000}
+    ticket_caps={'regular':4,'preparation':18,'premium':2}
+    ticket_used={'regular':data['ticket_regular_used_month'],
+                 'preparation':data['ticket_cp_used_month'],
+                 'premium':data['ticket_premium_used_month']}
+    ticket_month={};ticket_active={};ticket_at_end=defaultdict(list)
+    month_last_index={m:max(i for i,d in enumerate(days) if d.strftime('%Y-%m')==m) for m in months}
+    if data['tickets_enabled']:
+        for m in months:
+            ticket_month[m]={}
+            for typ in ticket_names:
+                cap=(20 if typ=='preparation' else ticket_caps[typ])-(ticket_used[typ] if m==months[0] else (2 if typ=='preparation' else 0))
+                ticket_month[m][typ]=model.add('ticket_'+typ+'_'+m,0,max(0,cap))
+            ticket_active[m]=model.add('ticket_active_'+m,0,1)
+            ticket_at_end[month_last_index[m]].extend((typ,v) for typ,v in ticket_month[m].items())
+        for mi,m in enumerate(months):
+            prev=ticket_active[months[mi-1]] if mi else None
+            total={v:1 for v in ticket_month[m].values()}
+            total[ticket_active[m]]=-24
+            model.rule(total,-np.inf,0)  # positive tickets require activation
+            if prev is not None:
+                model.rule({ticket_active[m]:1,prev:-1},0,np.inf)
+            started={ticket_active[m]:1}
+            if prev is not None:started[prev]=-1
+            for v in ticket_month[m].values():started[v]=-1
+            model.rule(started,-np.inf,0)  # cannot activate without tickets
+
     # Bound cumulative balances by each day's end, after earning today's fixed income,
     # completing event purchases whose deadline is today, and buying gold on month-end.
     income=0;hunter_available_before_today=0
@@ -294,7 +335,17 @@ def optimize(raw):
         if di in gold_day:
             q_terms[gold_day[di]]=-5000
             g_terms[gold_day[di]]=500
-        model.rule(q_terms.copy(),-data['initial_quartz']-income,np.inf)
+        for typ,v in ticket_at_end[di]:
+            q_terms[v]=-ticket_price[typ]
+        # Buffer starts only AFTER the first voucher purchase. It cannot
+        # sacrifice any higher-priority objective, since all ticket vars may be 0.
+        qrow=q_terms.copy()
+        if data['tickets_enabled'] and data['ticket_reserve']:
+            mi=m_index[d.strftime('%Y-%m')]
+            if di==month_last_index[months[mi]]:activation=ticket_active[months[mi]]
+            else:activation=ticket_active[months[mi-1]] if mi else None
+            if activation is not None:qrow[activation]=-data['ticket_reserve']
+        model.rule(qrow,-data['initial_quartz']-income,np.inf)
         model.rule(s_terms.copy(),-data['initial_silver']-hunter_available_before_today,np.inf)
         model.rule(g_terms.copy(),-data['initial_gold'],np.inf)
         hunter_available_before_today+=hunter_awards[di]
@@ -323,6 +374,20 @@ def optimize(raw):
         bought=int(sol[var])
         extra.append(({var:1},bought,bought))
         early_market_priority.append(dict(event_index=i+1,date=weeks[i]['event_start'],bought=bought+weeks[i]['bonus_before'],missed=MARKET_BONUS_LIMIT-bought-weeks[i]['bonus_before']))
+    # Protect all earlier objectives and earliest-Market purchases before
+    # maximizing tickets: ordinary 5K > Preparation 5K > premium 20K.
+    ticket_scores={k:0 for k in ticket_names}
+    for typ in ticket_names:
+        objective={by_type[typ]:-1 for by_type in ticket_month.values()}
+        if objective:
+            res=model.solve(objective,extra,timeout=90)
+            if res.x is None or res.status!=0:
+                raise RuntimeError('Không chứng minh được số vé tối ưu '+typ+': '+res.message)
+            sol=np.rint(res.x).astype(int)
+            value=sum(int(sol[v]) for v in objective)
+            ticket_scores[typ]=value
+            extra.append(({v:1 for v in objective},value,value))
+
     # After preserving gross gold exchanges and earliest Markets, prefer using
     # quartz for Comprehensive Preparation when feasible. This keeps gold in stock.
     # In quartz-short scenarios the solver can still use gold without losing core rewards.
@@ -364,6 +429,9 @@ def optimize(raw):
         q-=gold_times*5000;g+=gold_times*500;gold_total+=gold_times*500
         gc=sum(int(sol[core_gold[i]])*500 for i in due if i in core_gold)
         q-=qc;s-=sc;g-=gc
+        ticket_day={typ:int(sol[v]) for typ,v in ticket_at_end[di]}
+        voucher_cost=sum(ticket_day.get(typ,0)*ticket_price[typ] for typ in ticket_names)
+        q-=voucher_cost
         if min(q,s,g)<0:raise AssertionError('Âm tài nguyên TRƯỚC thưởng nhiệm vụ Thợ săn tại '+d.isoformat())
         hunter_silver= hunter_awards[di]
         s+=hunter_silver  # Only added to the END-OF-DAY balance.
@@ -371,7 +439,9 @@ def optimize(raw):
             quartz_income=earned[di],hunter_silver_income=hunter_silver,
             hunter_extra_spent=sum(hunter_fee[i]*int(sol[full[i]]) for i in due if i in hunter_fee),
             silver_exchanged=sx,gold_times=gold_times,gold_gained=gold_times*500,
-            event_silver=sc,event_quartz=qc,event_gold=gc,quartz_balance=q,silver_balance=s,gold_balance=g))
+            event_silver=sc,event_quartz=qc,event_gold=gc,ticket_spent=voucher_cost,
+            tickets_regular=ticket_day.get('regular',0),tickets_preparation=ticket_day.get('preparation',0),
+            tickets_premium=ticket_day.get('premium',0),quartz_balance=q,silver_balance=s,gold_balance=g))
     # For core and bonus purchases we can shift installments earlier within
     # their own week, as long as every intermediate balance remains nonnegative.
     # This works with crossing-month weeks and preserves monthly gold quotas.
@@ -384,7 +454,7 @@ def optimize(raw):
         kinds=[('Cốt lõi',5000,core_n-gold_n,w['kind']),
                ('Cốt lõi',500,gold_n,'gold'),
                ('Chợ bổ sung',10000,bonus_n,'silver'),
-               ('Phí Thợ săn',40000,int(sol[full[i]]) if i in hunter_fee else 0,'silver')]
+               ]
         for cat,cost,count,resource in kinds:
             for _ in range(count):
                 # All possible purchase days belong to the actual opening window.
@@ -399,7 +469,7 @@ def optimize(raw):
                 chosen=deadline
                 for di in order:
                     # Silver awarded at day-end is NOT spendable on that day.
-                    if di==deadline or all((baseline[resource][k]-(hunter_awards[k] if resource=='silver' else 0))>=cost for k in range(di,deadline)):
+                    if di==deadline or all((baseline[resource][k]-(hunter_awards[k] if resource=='silver' else 0))>=cost+(data['ticket_reserve'] if resource=='quartz' and data['tickets_enabled'] and int(sol[ticket_active[days[k].strftime('%Y-%m')]]) else 0) for k in range(di,deadline)):
                         chosen=di;break
                 purchases.append({'date':days[chosen].isoformat(),'event_index':w['index'],
                     'event':w['event'],'category':cat,'resource':resource,'cost':cost})
@@ -453,6 +523,15 @@ def optimize(raw):
                 silver_used=cost if res=='silver' else 0,
                 silver_gained=0,gold_gained=0,gold_spent=cost if res=='gold' else 0,
                 payment_resource=res,quartz_left=q_replay,silver_left=s_replay,gold_left=g_replay))
+        for typ in ticket_names:
+            count=r['tickets_'+typ]
+            if count:
+                cost=count*ticket_price[typ]
+                q_replay-=cost
+                transactions.append(dict(date=d,moment='Cuối giao dịch trong ngày',
+                    type='Mua vé '+typ,event='Tiệm đá tím',ticket_type=typ,ticket_count=count,
+                    quartz_used=cost,silver_used=0,silver_gained=0,gold_gained=0,gold_spent=0,
+                    quartz_left=q_replay,silver_left=s_replay,gold_left=g_replay))
         if min(q_replay,s_replay,g_replay)<0:raise AssertionError('Dùng bạc nhiệm vụ chưa đến hạn '+d)
         if r['hunter_silver_income']:
             s_replay+=r['hunter_silver_income']
@@ -500,6 +579,10 @@ def optimize(raw):
             silver_spent=sum(r['event_silver'] for r in rows),quartz_spent=sum(r['event_quartz'] for r in rows),gold_spent=sum(r['event_gold'] for r in rows),
             silver_quota_left=250000-(data['silver_used_month'] if m==first.strftime('%Y-%m') else 0)-sx,
             gold_quota_left=24-(data['gold_used_month'] if m==first.strftime('%Y-%m') else 0)-gt,
+            ticket_regular=sum(r['tickets_regular'] for r in rows),
+            ticket_preparation=sum(r['tickets_preparation'] for r in rows),
+            ticket_premium=sum(r['tickets_premium'] for r in rows),
+            ticket_spent=sum(r['ticket_spent'] for r in rows),
             quartz_end=end['quartz_balance'],silver_end=end['silver_balance'],gold_end=end['gold_balance']))
     q_end=daily[-1]['quartz_balance'];s_end=daily[-1]['silver_balance']
     total_silver=sum(m['silver_exchanged'] for m in monthly)
@@ -508,7 +591,8 @@ def optimize(raw):
     gt=sum(m['gold_times'] for m in monthly)
     gold_spent=sum(m['gold_spent'] for m in monthly)
     income_total=sum(earned)
-    assert q_end==data['initial_quartz']+income_total-total_silver-total_quartz_event-gt*5000
+    total_ticket_cost=sum(r['ticket_spent'] for r in daily)
+    assert q_end==data['initial_quartz']+income_total-total_silver-total_quartz_event-gt*5000-total_ticket_cost
     assert s_end==data['initial_silver']+total_silver+sum(hunter_awards)-total_silver_event
     assert daily[-1]['gold_balance']==data['initial_gold']+gt*500-gold_spent
     assert all(m['silver_quota_left']>=0 and m['gold_quota_left']>=0 for m in monthly)
@@ -523,13 +607,15 @@ def optimize(raw):
         hunter_extra_spent=sum(r['hunter_extra_spent'] for r in daily),
         hunter_silver_net=sum(hunter_awards)-sum(r['hunter_extra_spent'] for r in daily),
         gold_times=gt,gold_gained=gt*500,gold_spent=gold_spent,initial_gold=data['initial_gold'],gold_end=daily[-1]['gold_balance'],
+        tickets_regular=sum(r['tickets_regular'] for r in daily),tickets_preparation=sum(r['tickets_preparation'] for r in daily),
+        tickets_premium=sum(r['tickets_premium'] for r in daily),ticket_spent=total_ticket_cost,ticket_reserve=data['ticket_reserve'],
         quartz_event_spent=total_quartz_event,silver_event_spent=total_silver_event,
         quartz_end=q_end,silver_end=s_end,
         note='Bạc thưởng nhiệm vụ Thợ săn ghi nhận cuối ngày, chỉ dùng từ ngày kế tiếp; không tính vào hạn mức đổi bạc.')
-    return {'early_market_priority':early_market_priority, 'priority_rule':'core > total market bonus > gross gold exchanges > earliest market > scheduling','input':{k:v for k,v in data.items() if k not in ('boss_entries','_start','_end','_start_week','_start_event_index')},'period':{'start':data['start_date'],'end':data['end_date'],'days':len(days),'snapshot':'start_of_day'},'boss_entries':data['boss_entries'],
+    return {'early_market_priority':early_market_priority, 'priority_rule':'core > market > gold > early markets > 5K vouchers > Preparation vouchers > 20K vouchers > scheduling','input':{k:v for k,v in data.items() if k not in ('boss_entries','_start','_end','_start_week','_start_event_index')},'period':{'start':data['start_date'],'end':data['end_date'],'days':len(days),'snapshot':'start_of_day'},'boss_entries':data['boss_entries'],
         'totals':totals,'events':event_results,'months':monthly,'transactions':transactions,
         'transaction_days':group_transactions(transactions,daily),
-        'purchases':purchases,'checkpoints':daily,'daily':daily,'stages':stages,'months_count':len(months)}
+        'purchases':purchases,'checkpoints':daily,'daily':daily,'stages':stages,'ticket_stages':ticket_scores,'months_count':len(months)}
 
 
 if __name__=='__main__':

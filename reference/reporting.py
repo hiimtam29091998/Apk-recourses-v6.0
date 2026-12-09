@@ -28,8 +28,10 @@ def group_transactions(transactions: list[dict], daily: list[dict]) -> list[dict
         q_to_s = sum(x['quartz_used'] for x in txs if x['type'] == 'Đổi bạc')
         s_get = sum(x['silver_gained'] for x in txs)
         s_spent = sum(x['silver_used'] for x in txs)
-        q_event = sum(x['quartz_used'] for x in txs if x['type'].startswith('Mua ') and x['type'] != 'Mua vàng')
+        q_event = sum(x['quartz_used'] for x in txs if x['type'].startswith('Mua ') and x['type'] != 'Mua vàng' and not x['type'].startswith('Mua vé '))
         q_to_g = sum(x['quartz_used'] for x in txs if x['type'] == 'Mua vàng')
+        ticket_spend = sum(x['quartz_used'] for x in txs if x['type'].startswith('Mua vé '))
+        ticket_count = {name:sum(x.get('ticket_count',0) for x in txs if x.get('ticket_type')==name) for name in ('regular','preparation','premium')}
         g_gain = sum(x['gold_gained'] for x in txs)
         g_times = sum(x.get('gold_times', 0) for x in txs)
         g_spent = sum(x.get('gold_spent', 0) for x in txs)
@@ -47,13 +49,16 @@ def group_transactions(transactions: list[dict], daily: list[dict]) -> list[dict
             silver_gained=s_get, silver_spent=s_spent,
             hunter_silver_income=d.get('hunter_silver_income',0),
             hunter_extra_spent=d.get('hunter_extra_spent',0),
-            quartz_event_spent=q_event, quartz_to_gold=q_to_g,
+            quartz_event_spent=q_event, ticket_spent=ticket_spend,
+            tickets_regular=ticket_count['regular'],tickets_preparation=ticket_count['preparation'],tickets_premium=ticket_count['premium'], quartz_to_gold=q_to_g,
             gold_times=g_times, gold_gained=g_gain, gold_spent=g_spent,
             quartz_end=d['quartz_balance'], silver_end=d['silver_balance'], gold_end=d.get('gold_balance',0),
             core_units=core, bonus_units=bonus, transaction_count=len(txs),
             details=txs)
         if (q_to_s != d['silver_exchanged'] or s_get != q_to_s + d.get('hunter_silver_income',0) or
             s_spent != d['event_silver'] or q_event != d['event_quartz'] or
+            ticket_spend != d.get('ticket_spent',0) or
+            any(ticket_count[t] != d.get('tickets_'+t,0) for t in ticket_count) or
             q_to_g != d['gold_times'] * 5000 or
             g_times != d['gold_times'] or g_gain != d['gold_gained'] or g_spent != d.get('event_gold',0) or
             txs[-1]['quartz_left'] != d['quartz_balance'] or
@@ -82,6 +87,8 @@ def export_daily_transactions(rows: list[dict]) -> list[dict]:
         'Bạc nhiệm vụ Thợ săn':r.get('hunter_silver_income',0),
         'Bạc chi thêm Thợ săn':r.get('hunter_extra_spent',0),
         'Đá chi trực tiếp': r['quartz_event_spent'],
+        'Đá mua vé':r.get('ticket_spent',0), 'Vé 5K thường':r.get('tickets_regular',0),
+        'Vé CP 5K':r.get('tickets_preparation',0),'Vé 20K':r.get('tickets_premium',0),
         'Đá đổi vàng': r['quartz_to_gold'],
         'Số lượt vàng': r['gold_times'], 'Vàng nhận': r['gold_gained'], 'Vàng chi sự kiện':r['gold_spent'],
         'Đá cuối ngày': r['quartz_end'], 'Bạc cuối ngày': r['silver_end'], 'Vàng cuối ngày':r['gold_end'],
