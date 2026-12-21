@@ -6,8 +6,8 @@
 'use strict';
 const DAY=86400000, ANCHOR='2026-11-16', DEFAULT_END='2028-04-30';
 const NAMES=['Trường bắn đoạt bảo','Chuẩn bị toàn diện','Thợ săn tiền thưởng','Chợ lấp lánh'];
-const MARKET_BONUS_LIMIT=12;
-const CORE=[5,2,6,6],KIND=['silver','quartz','silver','silver'];
+const MARKET_BONUS_LIMIT=7;
+const CORE=[5,0,6,6],KIND=['silver','manual','silver','silver'];
 const milliDate=s=>Date.parse(s+'T00:00:00Z');
 const iso=ms=>new Date(ms).toISOString().slice(0,10);
 const addDays=(s,n)=>iso(milliDate(s)+n*DAY);
@@ -46,7 +46,7 @@ function validate(raw){
   monthly_growth_g:0.04,boss_entries:{},completion_mode:'auto',
   ongoing_core_bought:0,ongoing_bonus_bought:0,initial_gold:0,ongoing_core_payment:'none',start_event:null,
   hunter_cycle_start:1,hunter_mission_mode:'all',hunter_missed_dates:[],ongoing_hunter_extra_paid:false,
-  tickets_enabled:true,ticket_reserve:25000,ticket_regular_used_month:0,ticket_cp_used_month:2,ticket_premium_used_month:0, ...raw};
+  tickets_enabled:true,ticket_reserve:25000,ticket_regular_used_month:0,ticket_cp_used_month:0,ticket_premium_used_month:0, ...raw};
  // Legacy profiles had Nov-2026 quotas. New fields only apply to the selected start month.
  if(!validISO(d.start_date)||!validISO(d.end_date)||d.start_date<ANCHOR||d.end_date<d.start_date)
    throw Error('Ngày bắt đầu/kết thúc không hợp lệ. Ngày kết thúc phải sau ngày bắt đầu.');
@@ -78,14 +78,13 @@ function validate(raw){
  if(!NAMES.includes(d.start_event))throw Error('Sự kiện của tuần bắt đầu không hợp lệ.');
  const current=eventData(n,d);
  if(!['none','gold','quartz'].includes(d.ongoing_core_payment))throw Error('Phương thức thanh toán sự kiện đã mua không hợp lệ.');
- if(current.kind==='quartz'&&d.ongoing_core_bought){
-  if(!['gold','quartz'].includes(d.ongoing_core_payment))throw Error('Phải chọn phương thức của lượt Chuẩn bị toàn diện đã mua.');
- } else if(d.ongoing_core_payment!=='none')throw Error('Chỉ nhập phương thức thanh toán khi đang mua dở Chuẩn bị toàn diện.');
+ if(current.kind==='manual'){d.ongoing_core_bought=0;d.ongoing_bonus_bought=0;}
+ d.ongoing_core_payment='none';
  const active=d.start_date>current.event_start && d.start_date<=current.event_end;
  if(!active&&(d.ongoing_core_bought||d.ongoing_bonus_bought))throw Error('Không thể nhập lượt đã mua nếu đầu ngày bắt đầu không nằm giữa sự kiện.');
- // Legacy optional Hunter upgrade is excluded from v7.4 planning.
+ // Legacy optional Hunter upgrade is excluded from v7.5 planning.
  d.ongoing_hunter_extra_paid=false;
- if(d.ongoing_core_bought>current.core_units||d.ongoing_bonus_bought>(current.event==='Chợ lấp lánh'?MARKET_BONUS_LIMIT:0))
+ if(d.ongoing_core_bought>current.core_units||d.ongoing_bonus_bought>(current.event==='Chợ lấp lánh'?12:0))
    throw Error('Số lượt đã mua trong sự kiện hiện tại vượt giới hạn.');
  d.snapshot_type='start_of_day';
  return d;
@@ -99,7 +98,7 @@ function weeksFor(d){
   w.hunter_cycle_index=w.event==='Thợ săn tiền thưởng'?(d.hunter_cycle_start-1+hunterCount++)%5+1:0;
   w.hunter_extra_required=false; // optional Hunter upgrade is no longer purchased
   all.push(w);
-  if(w.event_start<=d.end_date&&w.event_end>=d.start_date){
+  if(w.kind!=='manual'&&w.event_start<=d.end_date&&w.event_end>=d.start_date){
    w.index=weeks.length+1;w.deadline=w.event_end<d.end_date?w.event_end:d.end_date;
    w.first_buy_day=w.event_start>d.start_date?w.event_start:d.start_date;
    w.core_before=n===start?d.ongoing_core_bought:0;
@@ -162,45 +161,39 @@ function optimize(raw,solver){
  weeks.forEach((w,i)=>{if(w.event==='Thợ săn tiền thưởng')days.forEach((day,j)=>{if(day>=w.event_start&&day<=w.event_end&&weekday(day)>=1&&weekday(day)<=6)hunterByDay.set(j,i);});});
  const hunterAwards=days.map((day,j)=>hunterByDay.has(j)&&d.hunter_mission_mode==='all'&&!skipped.has(day)?5000:0);
  const model=new LPBuilder(),core=weeks.map((w,i)=>model.add('core'+i,0,w.core_units-w.core_before)),full=weeks.map((w,i)=>model.add('full'+i,0,1));
- const extras=new Map(),silver=new Map(),goldByDay=new Map(),payGold=new Map(),coreGold=new Map(),hunterFee=new Map();
- // Optional 40,000-silver Hunter spending was removed by user in v7.4.
- weeks.forEach((w,i)=>{if(w.event==='Chợ lấp lánh')extras.set(i,model.add('extra'+i,0,MARKET_BONUS_LIMIT-w.bonus_before));});
- days.forEach((x,j)=>{if([0,5,6].includes(weekday(x))||x.slice(8)==='01'||x===monthEnd(x)||x===d.end_date||x===d.start_date)silver.set(j,model.add('silver'+x,0,50));});
- // Exchange gold at event deadlines or on the last day of a month/plan.
+ const extras=new Map(),silver=new Map(),goldByDay=new Map(),hunterFee=new Map();
+ weeks.forEach((w,i)=>{if(w.event==='Chợ lấp lánh')extras.set(i,model.add('extra'+i,0,Math.max(0,MARKET_BONUS_LIMIT-w.bonus_before)));});
  const gDays=new Set(days.map((x,j)=>x===monthEnd(x)||x===d.end_date?j:null).filter(x=>x!==null));
- deadlineIndex.forEach(j=>gDays.add(j));
+ [...new Set([...gDays,...deadlineIndex])].sort((a,b)=>a-b).forEach(j=>silver.set(j,model.add('silver'+days[j],0,50)));
  [...gDays].sort((a,b)=>a-b).forEach(j=>goldByDay.set(j,model.add('gold'+days[j],0,24-(days[j].slice(0,7)===d.start_date.slice(0,7)?d.gold_used_month:0))));
- weeks.forEach((w,i)=>{
-  if(w.kind!=='quartz')return;
-  const count=w.core_units-w.core_before,locked=w.payment_before;
-  payGold.set(i,model.add('payGold'+i,locked==='gold'?1:0,locked==='quartz'?0:1));
-  coreGold.set(i,model.add('goldUnits'+i,0,count));
-  model.rule({[coreGold.get(i)]:1,[core[i]]:-1},-Infinity,0);
-  model.rule({[coreGold.get(i)]:1,[payGold.get(i)]:-count},-Infinity,0);
-  model.rule({[coreGold.get(i)]:1,[core[i]]:-1,[payGold.get(i)]:-count},-count,Infinity);
- });
- weeks.forEach((w,i)=>{model.rule({[core[i]]:1,[full[i]]:-(w.core_units-w.core_before)},0,Infinity);if(extras.has(i))model.rule({[extras.get(i)]:1,[full[i]]:-(MARKET_BONUS_LIMIT-w.bonus_before)},-Infinity,0);});
+ weeks.forEach((w,i)=>{model.rule({[core[i]]:1,[full[i]]:-(w.core_units-w.core_before)},0,Infinity);if(extras.has(i))model.rule({[extras.get(i)]:1,[full[i]]:-(Math.max(0,MARKET_BONUS_LIMIT-w.bonus_before))},-Infinity,0);});
  months.forEach(m=>{const terms={};for(const [j,v] of silver)if(days[j].startsWith(m))terms[v]=1;model.rule(terms,-Infinity,Math.floor((250000-(m===d.start_date.slice(0,7)?d.silver_used_month:0))/5000));
   const gt={};for(const [j,v] of goldByDay)if(days[j].startsWith(m))gt[v]=1;model.rule(gt,-Infinity,24-(m===d.start_date.slice(0,7)?d.gold_used_month:0));});
- // Monthly tickets: 4 regular 5K, 18 Preparation 5K, 2 premium 20K.
- // First-month used allowances are configurable; later months reserve 2 Preparation core slots.
- const ticketTypes=['regular','preparation','premium'],ticketPrice={regular:5000,preparation:5000,premium:20000};
- const ticketCaps={regular:4,preparation:18,premium:2};
+ // v7.5: 20 Preparation, then 4 Advanced, then 2 Premium; no CP core charge.
+ const ticketTypes=['preparation','regular','premium'],ticketPrice={regular:5000,preparation:5000,premium:20000};
+ const ticketCaps={regular:4,preparation:20,premium:2};
  const ticketUsed={regular:d.ticket_regular_used_month,preparation:d.ticket_cp_used_month,premium:d.ticket_premium_used_month};
  const ticketMonth=new Map(),ticketActive=new Map(),ticketAtEnd=new Map(),monthLastIndex=new Map();
  months.forEach(m=>{monthLastIndex.set(m,Math.max(...days.map((x,j)=>x.startsWith(m)?j:-1)));});
  if(d.tickets_enabled){
   months.forEach((m,mi)=>{
    const vars={};ticketTypes.forEach(typ=>{
-    const used=mi===0?ticketUsed[typ]:(typ==='preparation'?2:0);
-    vars[typ]=model.add('ticket_'+typ+'_'+m,0,Math.max(0,(typ==='preparation'?20:ticketCaps[typ])-used));
+    const used=mi===0?ticketUsed[typ]:0;
+    vars[typ]=model.add('ticket_'+typ+'_'+m,0,Math.max(0,ticketCaps[typ]-used));
    });
    ticketMonth.set(m,vars);ticketAtEnd.set(monthLastIndex.get(m),vars);
    const cur=model.add('ticket_active_'+m,0,1);ticketActive.set(m,cur);
   });
   months.forEach((m,mi)=>{
    const vars=ticketMonth.get(m),cur=ticketActive.get(m),prev=mi?ticketActive.get(months[mi-1]):null;
-   const total=Object.fromEntries(Object.values(vars).map(v=>[v,1]));total[cur]=-24;
+   const cpLeft=20-(mi===0?ticketUsed.preparation:0),advLeft=4-(mi===0?ticketUsed.regular:0);
+   if(cpLeft){const u=model.add('bp_unlock_'+m,0,1);
+    model.rule({[vars.preparation]:1,[u]:-cpLeft},0,Infinity);
+    model.rule({[vars.regular]:1,[vars.premium]:1,[u]:-6},-Infinity,0);}
+   if(advLeft){const u=model.add('premium_unlock_'+m,0,1);
+    model.rule({[vars.regular]:1,[u]:-advLeft},0,Infinity);
+    model.rule({[vars.premium]:1,[u]:-2},-Infinity,0);}
+   const total=Object.fromEntries(Object.values(vars).map(v=>[v,1]));total[cur]=-26;
    model.rule(total,-Infinity,0);
    if(prev!==null)model.rule({[cur]:1,[prev]:-1},0,Infinity);
    const trigger={[cur]:1};if(prev!==null)trigger[prev]=-1;
@@ -212,7 +205,7 @@ function optimize(raw,solver){
  let inc=0,hunterBefore=0,qterms={},sterms={},gterms={};
  days.forEach((x,j)=>{
   inc+=earned[j];if(silver.has(j)){qterms[silver.get(j)]=-5000;sterms[silver.get(j)]=5000;}
-  for(const i of due.get(j)||[]){if(weeks[i].kind==='quartz'){qterms[core[i]]=-5000;qterms[coreGold.get(i)]=5000;gterms[coreGold.get(i)]=-500;}else sterms[core[i]]=-5000;if(extras.has(i))sterms[extras.get(i)]=-10000;if(hunterFee.has(i))sterms[full[i]]=(sterms[full[i]]||0)-hunterFee.get(i);}
+  for(const i of due.get(j)||[]){sterms[core[i]]=-5000;if(extras.has(i))sterms[extras.get(i)]=-10000;if(hunterFee.has(i))sterms[full[i]]=(sterms[full[i]]||0)-hunterFee.get(i);}
   if(goldByDay.has(j)){qterms[goldByDay.get(j)]=-5000;gterms[goldByDay.get(j)]=500;}
   const month=x.slice(0,7);
   if(ticketAtEnd.has(j))for(const [typ,v] of Object.entries(ticketAtEnd.get(j)))qterms[v]=-ticketPrice[typ];
@@ -221,7 +214,7 @@ function optimize(raw,solver){
    const active=(j===monthLastIndex.get(month))?ticketActive.get(month):(mi?ticketActive.get(months[mi-1]):null);
    if(active!==null)qrow[active]=-d.ticket_reserve;
   }
-  model.rule(qrow,-d.initial_quartz-inc,Infinity);model.rule(sterms,-d.initial_silver-hunterBefore,Infinity);model.rule(gterms,-d.initial_gold,Infinity);
+  model.rule(Object.fromEntries(Object.entries(qrow).map(([v,c])=>[v,c/5000])),Math.ceil((-d.initial_quartz-inc)/5000),Infinity);model.rule(Object.fromEntries(Object.entries(sterms).map(([v,c])=>[v,c/5000])),Math.ceil((-d.initial_silver-hunterBefore)/5000),Infinity);
   hunterBefore+=hunterAwards[j];
  });
  const objs=[Object.fromEntries(full.map(v=>[v,-1])),Object.fromEntries(core.map(v=>[v,-1])),Object.fromEntries([...extras.values()].map(v=>[v,-1])),Object.fromEntries([...goldByDay.values()].map(v=>[v,-1]))];
@@ -242,13 +235,13 @@ function optimize(raw,solver){
  for(const [eventIndex,variable] of orderedMarkets){
   // A feasible, certified solution already attaining the universal upper bound
   // (MARKET_BONUS_LIMIT) PROVES this Market is maximal. In that case no new MILP solve is needed.
-  if(sol[variable]!==MARKET_BONUS_LIMIT-weeks[eventIndex].bonus_before){
+  if(sol[variable]!==Math.max(0,MARKET_BONUS_LIMIT-weeks[eventIndex].bonus_before)){
    sol=model.solve({[variable]:-1},extra,solver,65);
   }
   const bought=sol[variable];
-  if(!Number.isInteger(bought)||bought<0||bought>MARKET_BONUS_LIMIT-weeks[eventIndex].bonus_before)throw Error('Lượt Chợ ưu tiên không hợp lệ.');
+  if(!Number.isInteger(bought)||bought<0||bought>Math.max(0,MARKET_BONUS_LIMIT-weeks[eventIndex].bonus_before))throw Error('Lượt Chợ ưu tiên không hợp lệ.');
   extra.push({terms:{[variable]:1},lo:bought,hi:bought});
-  earlyMarketPriority.push({event_index:eventIndex+1,date:weeks[eventIndex].event_start,bought:bought+weeks[eventIndex].bonus_before,missed:MARKET_BONUS_LIMIT-bought-weeks[eventIndex].bonus_before});
+  earlyMarketPriority.push({event_index:eventIndex+1,date:weeks[eventIndex].event_start,bought:bought+weeks[eventIndex].bonus_before,missed:Math.max(0,MARKET_BONUS_LIMIT-bought-weeks[eventIndex].bonus_before)});
  }
  // Ticket objectives come AFTER core, Market, gross gold and chronological Market priority.
  const ticketScores={regular:0,preparation:0,premium:0};
@@ -261,13 +254,9 @@ function optimize(raw,solver){
   ticketScores[typ]=total;
   extra.push({terms:Object.fromEntries(vars.map(v=>[v,1])),lo:total,hi:total});
  }
- // Use quartz for Comprehensive Preparation where feasible without sacrificing
- // core completion, bonus count, or gross gold conversion; otherwise use gold.
- if(coreGold.size){
-  try{const v=[...coreGold.values()];sol=model.solve(Object.fromEntries(v.map(j=>[j,1])),extra,solver,50);
-   const chosen=v.reduce((a,j)=>a+sol[j],0);extra.push({terms:Object.fromEntries(v.map(j=>[j,1])),lo:chosen,hi:chosen});
-  }catch(e){/* valid certified result retained */}
- }
+ // Minimize surplus silver conversions after all priority totals are fixed.
+ if(silver.size){try{const vs=[...silver.values()];sol=model.solve(Object.fromEntries(vs.map(v=>[v,1])),extra,solver,30);
+  const count=vs.reduce((a,v)=>a+sol[v],0);extra.push({terms:Object.fromEntries(vs.map(v=>[v,1])),lo:count,hi:count});}catch(e){}}
  // Only after fixing every earlier Market may we prefer earlier gold purchases.
  // This optional financial scheduling tie-break cannot change bonus positions.
  const earlier=Object.fromEntries([...goldByDay].map(([j,v])=>[v,-(days.length-j)]));
@@ -284,9 +273,9 @@ function optimize(raw,solver){
  days.forEach((day,j)=>{
   const m=day.slice(0,7),b=mondays.get(day),boss=b?.reward_boss||0,mission=weekday(day)<6?9000:0;
   q+=earned[j];let sx=silver.has(j)?sol[silver.get(j)]*5000:0;q-=sx;s+=sx;
-  let sc=0,qc=0;for(const i of due.get(j)||[]){const c=sol[core[i]]*5000,bonus=extras.has(i)?sol[extras.get(i)]*10000:0;if(weeks[i].kind==='quartz')qc+=c-sol[coreGold.get(i)]*5000;else sc+=c+bonus;if(hunterFee.has(i))sc+=hunterFee.get(i)*sol[full[i]];}
+  let sc=0,qc=0;for(const i of due.get(j)||[]){const c=sol[core[i]]*5000,bonus=extras.has(i)?sol[extras.get(i)]*10000:0;sc+=c+bonus;if(hunterFee.has(i))sc+=hunterFee.get(i)*sol[full[i]];}
   const gt=goldByDay.has(j)?sol[goldByDay.get(j)]:0;q-=gt*5000;g+=gt*500;goldTotal+=gt*500;
-  let gc=0;for(const i of due.get(j)||[])if(coreGold.has(i))gc+=sol[coreGold.get(i)]*500;
+  let gc=0;
   q-=qc;s-=sc;g-=gc;
   const ticketDay=ticketAtEnd.get(j)||{};
   const ticketCost=ticketTypes.reduce((a,t)=>a+(ticketDay[t]===undefined?0:sol[ticketDay[t]]*ticketPrice[t]),0);
@@ -301,7 +290,7 @@ function optimize(raw,solver){
  const balances={quartz:daily.map(r=>r.quartz_balance),silver:daily.map(r=>r.silver_balance),gold:daily.map(r=>r.gold_balance)},purchases=[];
  weeks.forEach((w,i)=>{
   const begin=dayIds.get(w.first_buy_day),end=deadlineIndex[i];
-  const goldCount=coreGold.has(i)?sol[coreGold.get(i)]:0;
+  const goldCount=0;
   for(const [cat,cost,count,resource] of [['Cốt lõi',5000,sol[core[i]]-goldCount,w.kind],['Cốt lõi',500,goldCount,'gold'],['Chợ bổ sung',10000,extras.has(i)?sol[extras.get(i)]:0,'silver'],]){
    for(let n=0;n<count;n++){
     const sat=Math.max(begin,Math.min(end,dateDiff(addDays(w.date,5),d.start_date))); let order=d.completion_mode==='sunday'?[end]:d.completion_mode==='auto'?[sat,...Array.from({length:sat-begin},(_,k)=>begin+k),...Array.from({length:end-sat},(_,k)=>sat+k+1)]:Array.from({length:end-begin+1},(_,k)=>begin+k);
@@ -332,7 +321,7 @@ function optimize(raw,solver){
  const events=weeks.map((w,i)=>{
   const ps=purchases.filter(p=>p.event_index===w.index),last=daily[deadlineIndex[i]],spent_s=ps.filter(p=>p.resource==='silver').reduce((a,p)=>a+p.cost,0),spent_q=ps.filter(p=>p.resource==='quartz').reduce((a,p)=>a+p.cost,0),spent_g=ps.filter(p=>p.resource==='gold').reduce((a,p)=>a+p.cost,0);
   const begin=Math.max(0,dateDiff(w.date,d.start_date)),rows=daily.slice(begin,deadlineIndex[i]+1);
-  return {...w,core_bought:sol[core[i]]+w.core_before,core_planned:sol[core[i]],core_complete:sol[core[i]]+w.core_before===w.core_units,bonus_bought:extras.has(i)?sol[extras.get(i)]+w.bonus_before:0,bonus_planned:extras.has(i)?sol[extras.get(i)]:0,bonus_limit:extras.has(i)?MARKET_BONUS_LIMIT:0,bonus_missed:extras.has(i)?MARKET_BONUS_LIMIT-sol[extras.get(i)]-w.bonus_before:0,bonus_reason:extras.has(i)&&sol[extras.get(i)]+w.bonus_before<MARKET_BONUS_LIMIT?'Giới hạn tài nguyên/hạn mức sau khi ưu tiên sự kiện cốt lõi, tổng lượt Chợ và tổng vàng. Các Chợ sớm đã được ưu tiên trước.':'',silver_spent:spent_s,quartz_spent:spent_q,gold_spent:spent_g,hunter_silver_income:rows.reduce((a,r)=>a+r.hunter_silver_income,0),hunter_extra_spent:ps.filter(p=>p.category==='Phí Thợ săn').reduce((a,p)=>a+p.cost,0),payment_method:payGold.has(i)?((sol[core[i]]+w.core_before)>0?(sol[payGold.get(i)]?'gold':'quartz'):'none'):'silver',quartz_after_event:last.quartz_balance,silver_after_event:last.silver_balance,gold_after_event:last.gold_balance,completion_date:ps.length?ps.reduce((a,p)=>p.date>a?p.date:a,ps[0].date):null,purchase_days:new Set(ps.map(p=>p.date)).size,mission_income:rows.reduce((a,r)=>a+r.mission,0),workshop_income:rows.reduce((a,r)=>a+r.workshop,0),income_total:rows.reduce((a,r)=>a+r.quartz_income,0)};
+  return {...w,core_bought:sol[core[i]]+w.core_before,core_planned:sol[core[i]],core_complete:sol[core[i]]+w.core_before===w.core_units,bonus_bought:extras.has(i)?sol[extras.get(i)]+w.bonus_before:0,bonus_planned:extras.has(i)?sol[extras.get(i)]:0,bonus_limit:extras.has(i)?MARKET_BONUS_LIMIT:0,market_coins:extras.has(i)?60*(dateDiff(w.deadline,w.event_start)+1)+80*(sol[core[i]]+w.core_before)+100*(sol[extras.get(i)]+w.bonus_before):0,bonus_missed:extras.has(i)?Math.max(0,MARKET_BONUS_LIMIT-sol[extras.get(i)]-w.bonus_before):0,bonus_reason:extras.has(i)&&sol[extras.get(i)]+w.bonus_before<MARKET_BONUS_LIMIT?'Giới hạn tài nguyên/hạn mức sau khi ưu tiên sự kiện cốt lõi, tổng lượt Chợ và tổng vàng. Các Chợ sớm đã được ưu tiên trước.':'',silver_spent:spent_s,quartz_spent:spent_q,gold_spent:spent_g,hunter_silver_income:rows.reduce((a,r)=>a+r.hunter_silver_income,0),hunter_extra_spent:ps.filter(p=>p.category==='Phí Thợ săn').reduce((a,p)=>a+p.cost,0),payment_method:'silver',quartz_after_event:last.quartz_balance,silver_after_event:last.silver_balance,gold_after_event:last.gold_balance,completion_date:ps.length?ps.reduce((a,p)=>p.date>a?p.date:a,ps[0].date):null,purchase_days:new Set(ps.map(p=>p.date)).size,mission_income:rows.reduce((a,r)=>a+r.mission,0),workshop_income:rows.reduce((a,r)=>a+r.workshop,0),income_total:rows.reduce((a,r)=>a+r.quartz_income,0)};
  });
  const monthly=months.map(m=>{
   const rows=daily.filter(r=>r.month===m),evs=events.filter(e=>e.date.startsWith(m)),end=rows[rows.length-1],sx=rows.reduce((a,r)=>a+r.silver_exchanged,0),gt=rows.reduce((a,r)=>a+r.gold_times,0);
@@ -340,9 +329,14 @@ function optimize(raw,solver){
  });
  const qt=earned.reduce((a,v)=>a+v,0),sx=monthly.reduce((a,r)=>a+r.silver_exchanged,0),qs=monthly.reduce((a,r)=>a+r.quartz_spent,0),ss=monthly.reduce((a,r)=>a+r.silver_spent,0),gt=monthly.reduce((a,r)=>a+r.gold_times,0),gs=monthly.reduce((a,r)=>a+r.gold_spent,0),ticketsSpent=daily.reduce((a,r)=>a+r.ticket_spent,0),end=daily[daily.length-1];
  if(end.quartz_balance!==d.initial_quartz+qt-sx-qs-gt*5000-ticketsSpent||end.silver_balance!==d.initial_silver+sx+hunterAwards.reduce((a,v)=>a+v,0)-ss||end.gold_balance!==d.initial_gold+gt*500-gs||monthly.some(m=>m.gold_quota_left<0||m.silver_quota_left<0))throw Error('Lỗi đối soát tổng hoặc hạn mức.');
- const totals={initial_quartz:d.initial_quartz,initial_silver:d.initial_silver,initial_gold:d.initial_gold,income_quartz:qt,quartz_total:d.initial_quartz+qt,core_complete:events.filter(e=>e.core_complete).length,core_total:events.length,core_units_bought:events.reduce((a,e)=>a+e.core_bought,0),core_units_max:events.reduce((a,e)=>a+e.core_units,0),bonus_bought:events.reduce((a,e)=>a+e.bonus_bought,0),bonus_max:events.filter(e=>e.event==='Chợ lấp lánh').length*MARKET_BONUS_LIMIT,bonus_per_market_max:MARKET_BONUS_LIMIT,silver_exchanged:sx,hunter_silver_income:hunterAwards.reduce((a,v)=>a+v,0),hunter_extra_spent:daily.reduce((a,r)=>a+r.hunter_extra_spent,0),hunter_silver_net:daily.reduce((a,r)=>a+r.hunter_silver_income-r.hunter_extra_spent,0),gold_times:gt,gold_gained:gt*500,gold_spent:gs,gold_end:end.gold_balance,tickets_regular:daily.reduce((a,r)=>a+r.tickets_regular,0),tickets_preparation:daily.reduce((a,r)=>a+r.tickets_preparation,0),tickets_premium:daily.reduce((a,r)=>a+r.tickets_premium,0),ticket_spent:ticketsSpent,ticket_reserve:d.ticket_reserve,quartz_event_spent:qs,silver_event_spent:ss,quartz_end:end.quartz_balance,silver_end:end.silver_balance,note:'Bộ giải HiGHS WebAssembly offline. Ưu tiên các Chợ lấp lánh sớm nhất trong các nghiệm có cùng số lượt cốt lõi, lượt Chợ và tổng vàng. Sự kiện mở thứ Ba; Trường bắn kết thúc thứ Bảy; sự kiện khác Chủ nhật. Thời gian kế hoạch tùy chọn.'};
+ let reserveActive=false;
+ for(const row of daily){reserveActive=reserveActive||row.ticket_spent>0;if(reserveActive&&row.quartz_balance<d.ticket_reserve)throw Error('Dự phòng đá tím không đủ.');}
+ monthly.forEach((m,i)=>{const cp=m.ticket_preparation+(i===0?ticketUsed.preparation:0),adv=m.ticket_regular+(i===0?ticketUsed.regular:0),prem=m.ticket_premium+(i===0?ticketUsed.premium:0);
+  if(cp>20||adv>4||prem>2||((m.ticket_regular||m.ticket_premium)&&cp!==20)||(m.ticket_premium&&adv!==4))throw Error('Sai hạn mức / thứ tự vé '+m.month);});
+ if(qs||gs)throw Error('Không được chi tự động cho Chuẩn bị toàn diện.');
+ const totals={initial_quartz:d.initial_quartz,initial_silver:d.initial_silver,initial_gold:d.initial_gold,income_quartz:qt,quartz_total:d.initial_quartz+qt,core_complete:events.filter(e=>e.core_complete).length,core_total:events.length,core_units_bought:events.reduce((a,e)=>a+e.core_bought,0),core_units_max:events.reduce((a,e)=>a+e.core_units,0),bonus_bought:events.reduce((a,e)=>a+e.bonus_bought,0),bonus_max:events.filter(e=>e.event==='Chợ lấp lánh').reduce((a,e)=>a+Math.max(MARKET_BONUS_LIMIT,e.bonus_before),0),bonus_per_market_max:MARKET_BONUS_LIMIT,silver_exchanged:sx,hunter_silver_income:hunterAwards.reduce((a,v)=>a+v,0),hunter_extra_spent:daily.reduce((a,r)=>a+r.hunter_extra_spent,0),hunter_silver_net:daily.reduce((a,r)=>a+r.hunter_silver_income-r.hunter_extra_spent,0),gold_times:gt,gold_gained:gt*500,gold_spent:gs,gold_end:end.gold_balance,tickets_regular:daily.reduce((a,r)=>a+r.tickets_regular,0),tickets_preparation:daily.reduce((a,r)=>a+r.tickets_preparation,0),tickets_premium:daily.reduce((a,r)=>a+r.tickets_premium,0),ticket_spent:ticketsSpent,ticket_reserve:d.ticket_reserve,quartz_event_spent:qs,silver_event_spent:ss,quartz_end:end.quartz_balance,silver_end:end.silver_balance,note:'Bộ giải HiGHS WebAssembly offline. Ưu tiên các Chợ lấp lánh sớm nhất trong các nghiệm có cùng số lượt cốt lõi, lượt Chợ và tổng vàng. Sự kiện mở thứ Ba; Trường bắn kết thúc thứ Bảy; sự kiện khác Chủ nhật. Thời gian kế hoạch tùy chọn.'};
  const boss_entries=d.boss_entries;const input=Object.fromEntries(Object.entries(d).filter(([k])=>k!=='boss_entries'));
- return {input,boss_entries,totals,events,months:monthly,transactions,transaction_days:groupTransactions(transactions,daily),purchases,checkpoints:daily,daily,stages,ticket_stages:ticketScores,period:{start:d.start_date,end:d.end_date,days:days.length,snapshot:'start_of_day'},early_market_priority:earlyMarketPriority,priority_rule:'core > market > gold > earliest markets > 5K vouchers > Preparation vouchers > 20K vouchers > scheduling',months_count:months.length};
+ return {input,boss_entries,totals,events,months:monthly,transactions,transaction_days:groupTransactions(transactions,daily),purchases,checkpoints:daily,daily,stages,ticket_stages:ticketScores,period:{start:d.start_date,end:d.end_date,days:days.length,snapshot:'start_of_day'},early_market_priority:earlyMarketPriority,priority_rule:'core > market (7) > gold > earliest markets > Preparation 20/month > Advanced > Premium > scheduling',calendar:group.all,months_count:months.length};
 }
 root.KhoangThachSolver={optimize,reward,validate,weeksFor,LPBuilder,MARKET_BONUS_LIMIT};
 if(typeof module==='object'&&module.exports)module.exports=root.KhoangThachSolver;
